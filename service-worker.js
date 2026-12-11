@@ -8,6 +8,7 @@ const STATIC_ASSETS = [
     'index.html',
     'privacy.html',
     'style.css',
+    'offline-fallback.css',
     'praytimes.js',
     'names-of-allah.js',
     'script-core.js',

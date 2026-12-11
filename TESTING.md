@@ -51,6 +51,7 @@ Verify:
 - browser zoom remains available
 - with the OS reduced-motion setting enabled (for example, Windows "Show animations in Windows" off, or macOS "Reduce motion"), reload the app: the loading screen still shows "Loading prayer times..." with a ring that does not keep spinning, and the prayer card and countdown settle without looping
 - service-worker shell fallback works after a successful online load
+- block the Tailwind and Font Awesome CDNs or reload offline after a cached shell: verify that local fallback styles preserve readable prayer information and usable buttons, tabs, settings and the fixed Qibla direction
 - core app works after the network is disabled
 - notification permission remains optional
 
