@@ -18,7 +18,7 @@ assert(index.includes('href="privacy.html"'), 'Index must expose the privacy pag
 assert.strictEqual(manifest.id, './', 'Manifest must define a stable app id');
 assert.deepStrictEqual(manifest.categories, ['lifestyle', 'utilities'], 'Manifest categories must be launch metadata');
 assert(serviceWorker.includes("'privacy.html'"), 'Privacy page must be precached');
-assert(serviceWorker.includes('deentime-v1.0.1'), 'Service-worker cache version must match the launch release');
+assert(serviceWorker.includes('deentime-v' + version), 'Service-worker cache version must match VERSION');
 assert(vercel.headers.some(entry => entry.source === '/service-worker.js'), 'Vercel must define service-worker caching');
 assert(vercel.headers.some(entry =>
     entry.source === '/index.html' &&
