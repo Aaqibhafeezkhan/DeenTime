@@ -61,16 +61,31 @@ function toggleTheme() {
     saveSettings();
 }
 
+function getTimeZoneClockParts(date = new Date(), timeZone = userSettings.timeZone || getBrowserTimeZone()) {
+    const parts = new Intl.DateTimeFormat('en-US', {
+        timeZone, hourCycle: 'h23', hour: '2-digit', minute: '2-digit'
+    }).formatToParts(date);
+    const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
+    return { hour: Number(values.hour), minute: Number(values.minute) };
+}
+
+function formatTimeForUserZone(date = new Date()) {
+    return new Intl.DateTimeFormat('en-US', {
+        timeZone: userSettings.timeZone || getBrowserTimeZone(),
+        hour: '2-digit',
+        minute: '2-digit',
+        hourCycle: userSettings.timeFormat === '24h' ? 'h23' : 'h12'
+    }).format(date);
+}
+
 function updateCurrentTime() {
     const now = new Date();
-    const timeStr = userSettings.timeFormat === '24h' 
-        ? now.toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit' })
-        : now.toLocaleTimeString('en-US', { hour12: true, hour: 'numeric', minute: '2-digit' });
-    document.getElementById('currentTime').textContent = timeStr;
-    
-    const dateStr = now.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+    document.getElementById('currentTime').textContent = formatTimeForUserZone(now);
+    const dateStr = now.toLocaleDateString('en-US', {
+        timeZone: userSettings.timeZone || getBrowserTimeZone(),
+        weekday: 'long', year: 'numeric', month: 'long', day: 'numeric'
+    });
     document.getElementById('currentDate').textContent = dateStr;
-    
     const hijri = gregorianToHijri(now);
     document.getElementById('hijriDate').textContent = `${hijri.day} ${hijri.monthName} ${hijri.year} AH`;
 }
@@ -223,8 +238,9 @@ function renderPrayerTimes() {
     const container = document.getElementById('prayerTimes');
     container.innerHTML = '';
     const now = new Date();
-    const currentHour = now.getHours() + now.getMinutes() / 60;
-    
+    const clock = getTimeZoneClockParts(now);
+    const currentHour = clock.hour + clock.minute / 60;
+
     Object.entries(currentPrayerTimes).forEach(([key, time]) => {
         const info = prayerNames[key];
         const [h, m] = parseTime(time);
@@ -268,47 +284,49 @@ function parseTime(timeStr) {
     }
 }
 
-function updateNextPrayer() {
-    const now = new Date();
-    const currentMinutes = now.getHours() * 60 + now.getMinutes();
-    
-    let nextPrayer = null;
-    let nextTime = null;
-    let minDiff = Infinity;
-    
-    Object.entries(currentPrayerTimes).forEach(([key, time]) => {
-        const [h, m] = parseTime(time);
-        const prayerMinutes = h * 60 + m;
-        const diff = prayerMinutes - currentMinutes;
-        
-        if (diff > 0 && diff < minDiff) {
-            minDiff = diff;
-            nextPrayer = key;
-            nextTime = time;
-        }
-    });
-    
-    if (!nextPrayer) {
-        const entries = Object.entries(currentPrayerTimes);
-        nextPrayer = entries[0][0];
-        nextTime = entries[0][1];
-        minDiff = (24 * 60 - currentMinutes) + parseTime(nextTime)[0] * 60 + parseTime(nextTime)[1];
+function getNextPrayerOccurrence(now = new Date()) {
+    const timeZone = userSettings.timeZone || getBrowserTimeZone();
+    const dateParts = getTimeZoneDateParts(now, timeZone);
+    for (const [key, time] of Object.entries(currentPrayerTimes)) {
+        const [hour, minute] = parseTime(time);
+        const occurrence = zonedTimeToDate(dateParts.year, dateParts.month, dateParts.day, hour, minute, timeZone);
+        if (occurrence.getTime() > now.getTime()) return { key, time, date: occurrence };
     }
-    
-    document.getElementById('nextPrayerName').textContent = prayerNames[nextPrayer].name;
-    document.getElementById('nextPrayerTime').textContent = nextTime;
-    
-    updateCountdown(minDiff);
-    
+
+    const tomorrow = addDaysInTimeZone(now, 1, timeZone);
+    const tomorrowParts = getTimeZoneDateParts(tomorrow, timeZone);
+    const tomorrowTimes = getPrayerTimesForDate(tomorrow);
+    const fajr = tomorrowTimes.fajr;
+    const [hour, minute] = parseTime(fajr);
+    return {
+        key: 'fajr',
+        time: fajr,
+        date: zonedTimeToDate(tomorrowParts.year, tomorrowParts.month, tomorrowParts.day, hour, minute, timeZone)
+    };
+}
+
+function updateNextPrayer() {
+    const next = getNextPrayerOccurrence(new Date());
+    if (!next || !Number.isFinite(next.date.getTime())) return;
+    document.getElementById('nextPrayerName').textContent = prayerNames[next.key].name;
+    document.getElementById('nextPrayerTime').textContent = next.time;
+
     if (countdownInterval) clearInterval(countdownInterval);
-    countdownInterval = setInterval(() => {
-        minDiff--;
-        if (minDiff <= 0) {
-            updateNextPrayer();
-        } else {
-            updateCountdown(minDiff);
+    const tick = () => {
+        const remainingSeconds = Math.max(0, Math.floor((next.date.getTime() - Date.now()) / 1000));
+        const hours = Math.floor(remainingSeconds / 3600);
+        const minutes = Math.floor((remainingSeconds % 3600) / 60);
+        const seconds = remainingSeconds % 60;
+        document.getElementById('countdown').textContent =
+            `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
+        if (remainingSeconds === 0) {
+            clearInterval(countdownInterval);
+            countdownInterval = null;
+            calculatePrayerTimes();
         }
-    }, 60000);
+    };
+    tick();
+    countdownInterval = setInterval(tick, 1000);
 }
 
 function updateCountdown(minutes) {
@@ -339,21 +357,58 @@ function calculateQibla() {
         `translate(-50%, -100%) rotate(${angle}deg)`;
 }
 
-function enableDeviceCompass() {
-    if (window.DeviceOrientationEvent) {
-        window.addEventListener('deviceorientation', (event) => {
-            let heading = event.alpha;
-            if (event.webkitCompassHeading) {
-                heading = event.webkitCompassHeading;
-            }
-            if (heading !== null) {
-                const rotation = (qiblaAngle - heading + 360) % 360;
-                document.getElementById('compass').style.transform = `rotate(${-heading}deg)`;
-                document.getElementById('qiblaArrow').style.transform = 
-                    `translate(-50%, -100%) rotate(${rotation}deg)`;
-            }
-        });
+let deviceOrientationHandler = null;
+
+function disableDeviceCompass() {
+    if (!deviceOrientationHandler) return;
+    window.removeEventListener('deviceorientation', deviceOrientationHandler);
+    deviceOrientationHandler = null;
+    const button = document.getElementById('enableCompass');
+    if (button) button.textContent = 'Enable Device Compass';
+    const status = document.getElementById('compassStatus');
+    if (status) status.textContent = 'Using the calculated Qibla direction.';
+}
+
+async function enableDeviceCompass() {
+    if (deviceOrientationHandler) {
+        disableDeviceCompass();
+        return;
     }
+    const Orientation = window.DeviceOrientationEvent;
+    if (!Orientation) {
+        const status = document.getElementById('compassStatus');
+        if (status) status.textContent = 'Device compass is unavailable. The fixed Qibla direction remains available.';
+        return;
+    }
+    if (typeof Orientation.requestPermission === 'function') {
+        try {
+            const permission = await Orientation.requestPermission();
+            if (permission !== 'granted') {
+                const status = document.getElementById('compassStatus');
+                if (status) status.textContent = 'Compass permission was not granted. The fixed Qibla direction remains available.';
+                return;
+            }
+        } catch (error) {
+            const status = document.getElementById('compassStatus');
+            if (status) status.textContent = 'Compass permission is unavailable. The fixed Qibla direction remains available.';
+            return;
+        }
+    }
+    deviceOrientationHandler = event => {
+        const heading = Number.isFinite(event.webkitCompassHeading) ? event.webkitCompassHeading : event.alpha;
+        if (!Number.isFinite(heading)) return;
+        const rotation = (qiblaAngle - heading + 360) % 360;
+        const compass = document.getElementById('compass');
+        const arrow = document.getElementById('qiblaArrow');
+        if (compass) compass.style.transform = `rotate(${-heading}deg)`;
+        if (arrow) arrow.style.transform = `translate(-50%, -100%) rotate(${rotation}deg)`;
+    };
+    window.addEventListener('deviceorientation', deviceOrientationHandler);
+    const button = document.getElementById('enableCompass');
+    if (button) button.textContent = 'Disable Device Compass';
+    const status = document.getElementById('compassStatus');
+    if (status) status.textContent = 'Device compass enabled.';
+    window.addEventListener('pagehide', disableDeviceCompass, { once: true });
 }
 
 function showTab(tab) {
@@ -742,7 +797,14 @@ function normalizeSettings(saved) {
 }
 
 function saveSettings() {
-    safeStorageSet(SETTINGS_STORAGE_KEY, JSON.stringify(userSettings));
+    const saved = safeStorageSet(SETTINGS_STORAGE_KEY, JSON.stringify(userSettings));
+    const status = document.getElementById('storageStatus');
+    if (status) {
+        status.textContent = saved
+            ? 'Settings are saved on this device.'
+            : 'Storage is unavailable. Changes remain active for this session only.';
+    }
+    return saved;
 }
 
 function loadSettings() {

@@ -7,6 +7,7 @@ const STATIC_ASSETS = [
     '',
     'index.html',
     'privacy.html',
+    'browserconfig.xml',
     'style.css',
     'praytimes.js',
     'names-of-allah.js',
@@ -84,7 +85,15 @@ self.addEventListener('fetch', event => {
                     }
                     return response;
                 })
-                .catch(() => caches.match(request))
+                .catch(async () => {
+                const cached = await caches.match(request);
+                if (cached) return cached;
+                const type = request.destination === 'style' ? 'text/css'
+                    : request.destination === 'script' ? 'application/javascript'
+                    : request.destination === 'font' ? 'font/woff2'
+                    : 'application/octet-stream';
+                return new Response('', { status: 200, headers: { 'Content-Type': type, 'X-DeenTime-Fallback': 'cdn-unavailable' } });
+            })
         );
         return;
     }

@@ -63,3 +63,9 @@ Verify:
 5. Confirm the prayer-time and worship-tool core experience remains available.
 6. Confirm no GitHub Actions workflow exists.
 7. Confirm `VERSION` and `CACHE_VERSION` match.
+
+
+## Issue-batch regression coverage
+
+The issue batch also exercises timezone-aware current-prayer highlighting and next-prayer countdown selection, daylight-saving offset changes, next-day Fajr rollover, both time display formats, the fixed Qibla fallback, compass listener teardown, storage quota/private-mode errors, local-first geolocation initialization, manifest icon existence, offline shell assets, cache-version alignment and CDN outage fallback.
+
