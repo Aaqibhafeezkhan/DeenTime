@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'deentime-v1.0.1';
+const CACHE_VERSION = 'deentime-v1.1.0';
 const CORE_CACHE = CACHE_VERSION + '-core';
 const RUNTIME_CACHE = CACHE_VERSION + '-runtime';
 const BASE_URL = self.registration.scope;
@@ -16,6 +16,7 @@ const STATIC_ASSETS = [
     'phase5.js',
     'phase6.js',
     'phase7.js',
+    'phase8-features.js',
     'manifest.json',
     'icons/icon-72x72.png',
     'icons/icon-96x96.png',

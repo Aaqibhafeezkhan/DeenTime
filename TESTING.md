@@ -18,6 +18,8 @@ node tests/phase8.test.js
 node tests/phase9.test.js
 node tests/phase10.test.js
 node tests/phase11.test.js
+node tests/phase12-features.test.js
+node tests/phase12-compass.test.js
 node tests/timezone.test.js
 ~~~
 
@@ -62,5 +64,5 @@ Verify:
 3. Open DeenTime in a clean browser session.
 4. Load once online, then disable the network and reload.
 5. Confirm the prayer-time and worship-tool core experience remains available.
-6. Confirm no GitHub Actions workflow exists.
+6. Confirm the GitHub Pages deployment workflow is the only workflow and runs on pushes to `main`.
 7. Confirm `VERSION` and `CACHE_VERSION` match.

@@ -8,7 +8,9 @@ const userSettings = {
     tasbihTarget: 33,
     currentDhikr: 'SubhanAllah',
     locationName: 'Makkah, Saudi Arabia',
-    timeZone: 'Asia/Riyadh'
+    timeZone: 'Asia/Riyadh',
+    reminderLeadMinutes: 5,
+    reminderPrayers: { fajr: true, dhuhr: true, asr: true, maghrib: true, isha: true }
 };
 
 let prayerTimesCalc = new PrayTimes('MWL');
@@ -396,20 +398,23 @@ function disableDeviceCompass() {
 }
 
 function showTab(tab) {
-    const panels = ['qiblaPanel', 'calendarPanel', 'tasbihPanel', 'namesPanel'];
-    panels.forEach(p => document.getElementById(p).classList.add('hidden'));
-    
-    if (tab === 'qibla') {
-        document.getElementById('qiblaPanel').classList.remove('hidden');
-    } else if (tab === 'calendar') {
-        document.getElementById('calendarPanel').classList.remove('hidden');
+    const panels = ['qiblaPanel', 'calendarPanel', 'tasbihPanel', 'namesPanel', 'prayerTimetablePanel', 'fastingSummaryPanel'];
+    panels.forEach(panel => document.getElementById(panel)?.classList.add('hidden'));
+
+    if (tab === 'qibla') document.getElementById('qiblaPanel')?.classList.remove('hidden');
+    else if (tab === 'calendar') {
+        document.getElementById('calendarPanel')?.classList.remove('hidden');
         renderCalendar();
-    } else if (tab === 'tasbih') {
-        document.getElementById('tasbihPanel').classList.remove('hidden');
-    } else if (tab === 'names') {
-        document.getElementById('namesPanel').classList.remove('hidden');
+    } else if (tab === 'tasbih') document.getElementById('tasbihPanel')?.classList.remove('hidden');
+    else if (tab === 'names') document.getElementById('namesPanel')?.classList.remove('hidden');
+    else if (tab === 'timetable') {
+        document.getElementById('prayerTimetablePanel')?.classList.remove('hidden');
+        phase8RenderTimetable();
+    } else if (tab === 'fasting') {
+        document.getElementById('fastingSummaryPanel')?.classList.remove('hidden');
+        phase8RenderFastingSummary();
     }
-    
+
     document.querySelectorAll('.nav-btn').forEach(btn => {
         btn.classList.remove('text-teal-600', 'dark:text-teal-400');
         btn.classList.add('text-gray-400', 'dark:text-gray-500');
@@ -417,8 +422,8 @@ function showTab(tab) {
 }
 
 function showMain() {
-    ['qiblaPanel', 'calendarPanel', 'tasbihPanel', 'namesPanel'].forEach(p => 
-        document.getElementById(p).classList.add('hidden'));
+    ['qiblaPanel', 'calendarPanel', 'tasbihPanel', 'namesPanel', 'prayerTimetablePanel', 'fastingSummaryPanel'].forEach(panel =>
+        document.getElementById(panel)?.classList.add('hidden'));
     
     document.querySelectorAll('.nav-btn').forEach(btn => {
         btn.classList.remove('text-teal-600', 'dark:text-teal-400');
@@ -641,6 +646,7 @@ function setupEventListeners() {
             userSettings.notifications = false;
             saveSettings();
             updateNotificationStatus();
+            if (typeof phase8ScheduleReminders === 'function') phase8ScheduleReminders();
             return;
         }
 
@@ -651,13 +657,24 @@ function setupEventListeners() {
             return;
         }
 
-        const permission = Notification.permission === 'default'
-            ? await Notification.requestPermission()
-            : Notification.permission;
-        userSettings.notifications = permission === 'granted';
-        event.target.checked = userSettings.notifications;
-        saveSettings();
-        updateNotificationStatus(userSettings.notifications ? 'Browser notification permission is enabled.' : 'Browser notification permission was not granted.');
+        try {
+            const permission = Notification.permission === 'default'
+                ? await Notification.requestPermission()
+                : Notification.permission;
+            userSettings.notifications = permission === 'granted';
+            event.target.checked = userSettings.notifications;
+            saveSettings();
+            updateNotificationStatus(userSettings.notifications
+                ? 'Permission enabled. Reminders run only while DeenTime is open.'
+                : 'Permission was not granted. Prayer calculations remain available.');
+            if (typeof phase8ScheduleReminders === 'function') phase8ScheduleReminders();
+        } catch (error) {
+            event.target.checked = false;
+            userSettings.notifications = false;
+            saveSettings();
+            updateNotificationStatus('Notification permission could not be requested. Prayer calculations remain available.');
+            if (typeof phase8ScheduleReminders === 'function') phase8ScheduleReminders();
+        }
     });
 
     document.getElementById('detectLocationButton')?.addEventListener('click', detectLocation);
@@ -722,7 +739,7 @@ function setSettingsMessage(message, error = false) {
 }
 
 function resetSettings() {
-    if (!window.confirm('Reset DeenTime settings stored on this device? This restores the default location, calculation method, madhab, time format, theme, Tasbih target and dhikr, turns notifications off, and clears your Tasbih count.')) return;
+    if (!window.confirm('Reset DeenTime settings stored on this device? This restores the default location, calculation method, madhab, time format, theme, reminder lead time and selected prayer reminders, Tasbih target and dhikr, turns notifications off, and clears your Tasbih count.')) return;
     safeStorageRemove(SETTINGS_STORAGE_KEY);
     safeStorageRemove(LEGACY_SETTINGS_STORAGE_KEY);
     Object.assign(userSettings, getDefaultSettings());
@@ -754,7 +771,7 @@ const TIME_FORMATS = ['12h', '24h'];
 const THEMES = ['auto', 'light', 'dark'];
 
 function getDefaultSettings() {
-    return { location: { lat: 21.4225, lng: 39.8262 }, calcMethod: 'MWL', madhab: 'Standard', notifications: false, timeFormat: '24h', theme: 'auto', tasbihTarget: 33, currentDhikr: 'SubhanAllah', locationName: 'Makkah, Saudi Arabia', timeZone: 'Asia/Riyadh' };
+    return { location: { lat: 21.4225, lng: 39.8262 }, calcMethod: 'MWL', madhab: 'Standard', notifications: false, timeFormat: '24h', theme: 'auto', tasbihTarget: 33, currentDhikr: 'SubhanAllah', locationName: 'Makkah, Saudi Arabia', timeZone: 'Asia/Riyadh', reminderLeadMinutes: 5, reminderPrayers: { fajr: true, dhuhr: true, asr: true, maghrib: true, isha: true } };
 }
 
 function safeStorageGet(key) { try { return window.localStorage.getItem(key); } catch (error) { return null; } }
@@ -777,7 +794,15 @@ function normalizeSettings(saved) {
         tasbihTarget: [33, 99, 100].includes(Number(source.tasbihTarget)) ? Number(source.tasbihTarget) : defaults.tasbihTarget,
         currentDhikr: typeof source.currentDhikr === 'string' && source.currentDhikr.trim() ? source.currentDhikr : defaults.currentDhikr,
         locationName: typeof source.locationName === 'string' && source.locationName.trim() ? source.locationName : defaults.locationName,
-        timeZone: isValidTimeZone(source.timeZone) ? source.timeZone : defaults.timeZone
+        timeZone: isValidTimeZone(source.timeZone) ? source.timeZone : defaults.timeZone,
+        reminderLeadMinutes: [0, 5, 10].includes(Number(source.reminderLeadMinutes)) ? Number(source.reminderLeadMinutes) : defaults.reminderLeadMinutes,
+        reminderPrayers: {
+            fajr: typeof source.reminderPrayers?.fajr === 'boolean' ? source.reminderPrayers.fajr : defaults.reminderPrayers.fajr,
+            dhuhr: typeof source.reminderPrayers?.dhuhr === 'boolean' ? source.reminderPrayers.dhuhr : defaults.reminderPrayers.dhuhr,
+            asr: typeof source.reminderPrayers?.asr === 'boolean' ? source.reminderPrayers.asr : defaults.reminderPrayers.asr,
+            maghrib: typeof source.reminderPrayers?.maghrib === 'boolean' ? source.reminderPrayers.maghrib : defaults.reminderPrayers.maghrib,
+            isha: typeof source.reminderPrayers?.isha === 'boolean' ? source.reminderPrayers.isha : defaults.reminderPrayers.isha
+        }
     };
 }
 
@@ -810,6 +835,7 @@ function checkNotificationPermissionState() {
         if (toggle) toggle.checked = false;
         saveSettings();
         updateNotificationStatus();
+        if (typeof phase8ScheduleReminders === 'function') phase8ScheduleReminders();
     }
 }
 
