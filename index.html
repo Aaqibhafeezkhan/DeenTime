@@ -111,8 +111,40 @@
                     <i class="fas fa-star text-teal-500 text-xl"></i>
                     <span class="text-xs text-gray-600 dark:text-gray-300">99 Names</span>
                 </button>
+                <button type="button" onclick="showTab('timetable')" class="bg-white dark:bg-gray-800 rounded-xl p-3 shadow-md flex flex-col items-center gap-1 hover:bg-teal-50 dark:hover:bg-gray-700 transition">
+                    <i class="fas fa-calendar-days text-teal-500 text-xl"></i>
+                    <span class="text-xs text-gray-600 dark:text-gray-300">Monthly timetable</span>
+                </button>
+                <button type="button" onclick="showTab('fasting')" class="bg-white dark:bg-gray-800 rounded-xl p-3 shadow-md flex flex-col items-center gap-1 hover:bg-teal-50 dark:hover:bg-gray-700 transition">
+                    <i class="fas fa-utensils text-teal-500 text-xl"></i>
+                    <span class="text-xs text-gray-600 dark:text-gray-300">Suhoor &amp; Iftar</span>
+                </button>
             </div>
 
+            <div id="prayerTimetablePanel" class="hidden bg-white dark:bg-gray-800 rounded-2xl p-4 shadow-md" aria-labelledby="prayerTimetableHeading">
+                <div class="flex items-center justify-between gap-3 mb-4">
+                    <button type="button" id="previousPrayerMonth" aria-label="Previous timetable month" class="w-10 h-10 rounded-full bg-gray-100 dark:bg-gray-700">‹</button>
+                    <h3 id="prayerTimetableHeading" class="font-bold text-gray-800 dark:text-white text-center" aria-live="polite">Monthly prayer timetable</h3>
+                    <button type="button" id="nextPrayerMonth" aria-label="Next timetable month" class="w-10 h-10 rounded-full bg-gray-100 dark:bg-gray-700">›</button>
+                </div>
+                <p id="prayerTimetableLocation" class="text-xs text-gray-500 dark:text-gray-400 mb-3"></p>
+                <div id="prayerTimetableTable" class="overflow-x-auto" tabindex="0" aria-label="Monthly prayer timetable table"></div>
+            </div>
+            <div id="fastingSummaryPanel" class="hidden bg-white dark:bg-gray-800 rounded-2xl p-6 shadow-md" aria-labelledby="fastingSummaryHeading">
+                <h3 id="fastingSummaryHeading" class="font-bold text-gray-800 dark:text-white mb-2">Suhoor and Iftar</h3>
+                <p id="fastingSummaryDate" class="text-sm text-gray-500 dark:text-gray-400"></p>
+                <div class="grid grid-cols-2 gap-3 mt-4">
+                    <div class="rounded-xl bg-teal-50 dark:bg-teal-900/30 p-4 text-center">
+                        <p class="text-xs text-gray-500 dark:text-gray-400">Fasting starts · Fajr</p>
+                        <p id="fastingSuhoorTime" class="text-2xl font-bold text-gray-800 dark:text-white">--:--</p>
+                    </div>
+                    <div class="rounded-xl bg-purple-50 dark:bg-purple-900/30 p-4 text-center">
+                        <p class="text-xs text-gray-500 dark:text-gray-400">Iftar · Maghrib</p>
+                        <p id="fastingIftarTime" class="text-2xl font-bold text-gray-800 dark:text-white">--:--</p>
+                    </div>
+                </div>
+                <p id="fastingSummaryContext" class="text-xs text-gray-500 dark:text-gray-400 mt-4"></p>
+            </div>
             <div id="qiblaPanel" class="hidden bg-white dark:bg-gray-800 rounded-2xl p-6 shadow-md">
                 <h3 class="font-bold text-gray-800 dark:text-white mb-4 flex items-center gap-2">
                     <i class="fas fa-compass text-teal-500"></i>
@@ -136,6 +168,7 @@
                     Enable Device Compass
                 </button>
                 <button id="disableCompass" type="button" class="w-full mt-2 border border-teal-500 text-teal-700 dark:text-teal-300 py-2 rounded-lg">Use Fixed Qibla Direction</button>
+                <button id="retryCompass" type="button" class="w-full mt-2 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 py-2 rounded-lg">Retry compass calibration</button>
                 <p id="compassStatus" class="text-center text-sm text-gray-500 dark:text-gray-400 mt-2" role="status" aria-live="polite">Fixed Qibla direction is available. Enable the device compass only when needed.</p>
             </div>
 
@@ -239,6 +272,26 @@
                         </label>
                     </div>
                     <p id="notificationStatus" class="text-xs text-gray-500 dark:text-gray-400" role="status" aria-live="polite"></p>
+                    <p class="text-xs text-gray-500 dark:text-gray-400">Prayer reminders use browser notifications and run only while DeenTime is open. They are not guaranteed when the browser or app is closed.</p>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <label class="text-sm text-gray-600 dark:text-gray-400" for="reminderLeadTime">Reminder lead time
+                            <select id="reminderLeadTime" class="mt-1 w-full p-3 rounded-lg border border-gray-200 dark:border-gray-600 dark:bg-gray-700 dark:text-white">
+                                <option value="0">At prayer time</option>
+                                <option value="5">5 minutes before</option>
+                                <option value="10">10 minutes before</option>
+                            </select>
+                        </label>
+                        <fieldset class="text-sm text-gray-600 dark:text-gray-400">
+                            <legend class="mb-1">Selected prayers</legend>
+                            <div class="grid grid-cols-2 gap-2">
+                                <label><input type="checkbox" data-reminder-prayer="fajr"> Fajr</label>
+                                <label><input type="checkbox" data-reminder-prayer="dhuhr"> Dhuhr</label>
+                                <label><input type="checkbox" data-reminder-prayer="asr"> Asr</label>
+                                <label><input type="checkbox" data-reminder-prayer="maghrib"> Maghrib</label>
+                                <label><input type="checkbox" data-reminder-prayer="isha"> Isha</label>
+                            </div>
+                        </fieldset>
+                    </div>
                     <div class="flex items-center justify-between">
                         <span class="text-sm text-gray-600 dark:text-gray-400">24-Hour Format</span>
                         <label class="relative inline-flex items-center cursor-pointer">
@@ -272,6 +325,18 @@
                                 Reset Local Settings
                             </button>
                         </div>
+                    </div>
+                    <div class="pt-3 border-t border-gray-100 dark:border-gray-700">
+                        <h4 class="font-semibold text-sm text-gray-700 dark:text-gray-200 mb-2">Local settings backup</h4>
+                        <p class="text-xs text-gray-500 dark:text-gray-400 mb-3">Export a versioned JSON backup or import one from this device. Browser permission grants and the Tasbih count are excluded.</p>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <button id="exportSettingsButton" type="button" class="w-full border border-teal-500 text-teal-700 dark:text-teal-300 py-3 rounded-lg">Export settings</button>
+                            <label class="w-full border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 py-3 rounded-lg text-center cursor-pointer">
+                                Import settings
+                                <input id="importSettingsFile" type="file" accept="application/json,.json" class="sr-only">
+                            </label>
+                        </div>
+                        <p id="settingsBackupStatus" class="mt-2 text-xs text-gray-500 dark:text-gray-400" role="status" aria-live="polite"></p>
                     </div>
                     <button id="detectLocationButton" type="button" class="w-full bg-teal-500 text-white py-3 rounded-lg hover:bg-teal-600 transition flex items-center justify-center gap-2">
                         <i class="fas fa-location-arrow"></i>
@@ -318,5 +383,6 @@
     <script src="phase5.js"></script>
     <script src="phase6.js"></script>
     <script src="phase7.js"></script>
+    <script src="phase8-features.js"></script>
 </body>
 </html>

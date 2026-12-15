@@ -11,6 +11,10 @@ DeenTime is a lightweight, local-first Progressive Web App for prayer times and 
 - Fixed Qibla direction with progressive device-compass support.
 - Gregorian/Hijri calendar presentation with timezone-aware date handling.
 - Digital Tasbih with persistent local state and selectable dhikr.
+- Versioned local settings backup and restore with validation before applying changes.
+- Optional foreground prayer reminders for selected prayers and lead times.
+- Monthly prayer timetable and a Fajr/Maghrib fasting summary.
+- Qibla compass calibration feedback with a stable-reading threshold and manual retry.
 - Searchable, accessible 99 Names of Allah content.
 - Installable PWA metadata with versioned offline caching.
 - No account requirement, analytics, or backend.
@@ -19,7 +23,7 @@ DeenTime is a lightweight, local-first Progressive Web App for prayer times and 
 
 DeenTime stores settings, coordinates, timezone, calculation preferences, theme, and Tasbih state in browser local storage.
 
-Location permission is requested only after the user activates **Detect My Location**. Coordinates are not sent to a reverse-geocoding service. When a place name is not available, DeenTime displays the coordinates.
+Location permission is requested only after the user activates **Detect My Location**. Prayer reminders are optional local notifications that run only while the app is open; they are not guaranteed when the browser or app is closed. Versioned JSON backups exclude browser permission grants and the transient Tasbih count. Coordinates are not sent to a reverse-geocoding service. When a place name is not available, DeenTime displays the coordinates.
 
 Notification permission is optional and handled only from the notification setting. It is not required for prayer calculations.
 
@@ -35,6 +39,7 @@ index.html
   +-- phase5.js              Qibla device capabilities
   +-- phase6.js              Hijri/calendar/time presentation
   +-- phase7.js              Tasbih state and accessibility
+  +-- phase8-features.js     Settings backup, reminders, timetable and fasting summary
   +-- service-worker.js      PWA/offline lifecycle
 ~~~
 
@@ -58,7 +63,7 @@ Run the deterministic test suite locally:
 npm test
 ~~~
 
-The tests avoid live geolocation, device sensors, external APIs, and browser notification services.
+The tests avoid live geolocation, device sensors, external APIs, and browser notification services. GitHub Actions runs the same `npm test` suite for pull requests and pushes to `main`.
 
 For the manual testing checklist, see [TESTING.md](TESTING.md).
 
@@ -125,7 +130,7 @@ The service-worker cache is versioned using `CACHE_VERSION`. Updating the versio
 
 ## Deployment and release
 
-DeenTime is a static site hosted on GitHub Pages. The **Deploy to GitHub Pages** workflow runs automatically when changes reach `main` and can also be started from **Actions → Deploy to GitHub Pages → Run workflow**. It publishes the repository's static files directly, without an npm install, build, or test step. No deployment secrets are required.
+DeenTime is a static site hosted on GitHub Pages. The **Deploy to GitHub Pages** workflow runs automatically when changes are merged into `main`. It publishes the repository's static files directly, without an npm install, build, or test step. No deployment secrets are required.
 
 For each release:
 
@@ -133,7 +138,7 @@ For each release:
 2. Update the matching `version` in `package.json`.
 3. Update `CACHE_VERSION` in `service-worker.js` to the same version.
 4. Run `npm test` locally when validating changes.
-5. Merge the reviewed change into `main` or manually run the deployment workflow.
+5. Merge the reviewed change into `main`; GitHub Pages deploys automatically.
 6. Load the production app once online, then verify core features with the network disabled.
 7. Keep the launch smoke-test procedure in [LAUNCH.md](LAUNCH.md).
 

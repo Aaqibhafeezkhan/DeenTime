@@ -60,7 +60,9 @@ const promptWordFor = {
     timeFormat: /time format/iu,
     theme: /theme/iu,
     tasbihTarget: /Tasbih target/u,
-    currentDhikr: /dhikr/iu
+    currentDhikr: /dhikr/iu,
+    reminderLeadMinutes: /reminder lead time/iu,
+    reminderPrayers: /selected prayer reminders/iu
 };
 for (const key of Object.keys(realDefaults)) {
     assert.ok(promptWordFor[key], `add a prompt check for the new default "${key}"`);
