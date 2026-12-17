@@ -122,7 +122,20 @@ self.addEventListener('push', event => {
     );
 });
 
+async function focusOrOpenAppWindow() {
+    const windowClients = await clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const appClient = windowClients.find(client => client.url.startsWith(BASE_URL));
+    if (appClient) {
+        try {
+            return await appClient.focus();
+        } catch (error) {
+            // Fall through and open a new window if the existing one cannot be focused.
+        }
+    }
+    return clients.openWindow(BASE_URL);
+}
+
 self.addEventListener('notificationclick', event => {
     event.notification.close();
-    event.waitUntil(clients.openWindow(BASE_URL));
+    event.waitUntil(focusOrOpenAppWindow());
 });
