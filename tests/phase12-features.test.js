@@ -25,8 +25,8 @@ const context = {
     safeStorageSet() { return true; }, saveSettings() {}, updateNotificationStatus() {},
     prayerNames: { fajr:{name:'Fajr'}, dhuhr:{name:'Dhuhr'}, asr:{name:'Asr'}, maghrib:{name:'Maghrib'}, isha:{name:'Isha'} },
     addDaysInTimeZone(date, days, zone) {
-        const p = getTimeZoneDateParts(date, zone);
-        return zonedTimeToDate(p.year, p.month, p.day + days, 12, 0, zone);
+        const p = context.getTimeZoneDateParts(date, zone);
+        return context.zonedTimeToDate(p.year, p.month, p.day + days, 12, 0, zone);
     },
     getTimeZoneDateParts(date, zone) {
         const parts = new Intl.DateTimeFormat('en-US', { timeZone: zone, year:'numeric', month:'2-digit', day:'2-digit' }).formatToParts(date);
@@ -41,7 +41,7 @@ const context = {
         return new Date(date.getTime()-offset*3600000);
     },
     getPrayerTimesForDate(date) {
-        const day = getTimeZoneDateParts(date, userSettings.timeZone).day;
+        const day = context.getTimeZoneDateParts(date, context.userSettings.timeZone).day;
         return { fajr:'05:00', sunrise:'06:00', dhuhr:'12:00', asr:'15:00', maghrib:day===16?'18:00':'18:05', isha:'20:00' };
     },
     parseTime(value) { return value.split(':').map(Number); },

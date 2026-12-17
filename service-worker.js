@@ -65,6 +65,9 @@ self.addEventListener('fetch', event => {
         event.respondWith(
             fetch(request)
                 .then(response => {
+                    if (response && response.status >= 500) {
+                        throw new Error('Server error: ' + response.status);
+                    }
                     if (response && response.ok) {
                         const copy = response.clone();
                         caches.open(CORE_CACHE).then(cache => cache.put(request, copy));
