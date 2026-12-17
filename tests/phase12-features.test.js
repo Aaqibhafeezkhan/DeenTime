@@ -96,6 +96,23 @@ context.phase8ScheduleReminders();
 const firstSchedule = timers.filter(timer => !timer.cleared);
 assert.ok(firstSchedule.length > 0, 'granted permission and selected prayers schedule foreground reminders');
 assert.ok(firstSchedule.every(timer => timer.delay > 0 && timer.delay <= 2147483647));
+// A timer delayed past the scheduled prayer must not show a stale notification.
+let notificationsShown = 0;
+context.Notification = Object.assign(function Notification() { notificationsShown++; }, { permission: 'granted' });
+const staleReminder = firstSchedule.find(timer => !timer.cleared);
+const originalNow = Date.now;
+Date.now = () => originalNow() + staleReminder.delay + 1;
+staleReminder.callback();
+Date.now = originalNow;
+assert.equal(notificationsShown, 0, 'stale reminder callback must not display a notification');
+assert.ok(timers.filter(timer => !timer.cleared).length > 0, 'stale callback must reschedule later reminders');
+
+// A callback that runs before its target time still displays the reminder.
+const onTimeReminder = timers.find(timer => !timer.cleared);
+Date.now = () => originalNow();
+onTimeReminder.callback();
+Date.now = originalNow;
+assert.equal(notificationsShown, 1, 'on-time reminder callback must display a notification');
 
 context.phase8ScheduleReminders();
 const secondSchedule = timers.filter(timer => !timer.cleared);
