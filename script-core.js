@@ -707,11 +707,15 @@ function syncSettingsControls() {
 }
 
 function saveLocationSettings() {
-    const latitude = Number(document.getElementById('latitudeInput')?.value);
-    const longitude = Number(document.getElementById('longitudeInput')?.value);
+    const latitudeValue = document.getElementById('latitudeInput')?.value.trim();
+    const longitudeValue = document.getElementById('longitudeInput')?.value.trim();
+    const latitude = Number(latitudeValue);
+    const longitude = Number(longitudeValue);
     const timeZone = document.getElementById('timezoneInput')?.value.trim();
 
-    if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90 || !Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
+    // Number('') is 0, so empty fields must be rejected before conversion
+    // or clearing them would silently save location 0, 0.
+    if (!latitudeValue || !longitudeValue || !Number.isFinite(latitude) || latitude < -90 || latitude > 90 || !Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
         setSettingsMessage('Enter a valid latitude and longitude.', true);
         return;
     }
