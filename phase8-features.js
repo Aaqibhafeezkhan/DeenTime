@@ -200,7 +200,7 @@ function phase8ScheduleReminders() {
             if (delay <= 0 || delay > 2147483647) continue;
             phase8ReminderTimers.push(setTimeout(() => {
                 try {
-                    if (Date.now() < prayerAt.getTime() - leadMilliseconds && userSettings.notifications && Notification.permission === 'granted' && userSettings.reminderPrayers[key]) {
+                    if (Date.now() <= prayerAt.getTime() + 60000 && userSettings.notifications && Notification.permission === 'granted' && userSettings.reminderPrayers[key]) {
                         new Notification(`${prayerNames[key].name} prayer`, {
                             body: leadMilliseconds ? `Your ${prayerNames[key].name} prayer time is approaching.` : `It is time for ${prayerNames[key].name} prayer.`,
                             tag: `deentime-${key}-${parts.year}-${parts.month}-${parts.day}`

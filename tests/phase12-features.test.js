@@ -4,10 +4,11 @@ const path = require('node:path');
 const vm = require('node:vm');
 const source = fs.readFileSync(path.join(__dirname, '..', 'phase8-features.js'), 'utf8');
 const timers = [];
+const realDateNow = Date.now;
 const windowObject = { addEventListener() {}, confirm() { return true; }, Notification: { permission: 'granted' } };
 const context = {
     console, Date, Math, Intl,
-    setTimeout(callback, delay) { const timer = { callback, delay, cleared: false }; timers.push(timer); return timer; },
+    setTimeout(callback, delay) { const timer = { callback, delay, dueAt: realDateNow() + delay, cleared: false }; timers.push(timer); return timer; },
     clearTimeout(timer) { if (timer) timer.cleared = true; },
     document: { addEventListener() {}, getElementById() { return null; }, querySelectorAll() { return []; } },
     window: windowObject,
@@ -96,23 +97,26 @@ context.phase8ScheduleReminders();
 const firstSchedule = timers.filter(timer => !timer.cleared);
 assert.ok(firstSchedule.length > 0, 'granted permission and selected prayers schedule foreground reminders');
 assert.ok(firstSchedule.every(timer => timer.delay > 0 && timer.delay <= 2147483647));
-// A timer delayed past the scheduled prayer must not show a stale notification.
+// Each reminder timer fires at dueAt (prayer time minus lead). Run callbacks with the clock set to a chosen instant.
+const LATE_TOLERANCE_MS = 60000;
 let notificationsShown = 0;
 context.Notification = Object.assign(function Notification() { notificationsShown++; }, { permission: 'granted' });
-const staleReminder = firstSchedule.find(timer => !timer.cleared);
 const originalNow = Date.now;
-Date.now = () => originalNow() + staleReminder.delay + 1;
-staleReminder.callback();
-Date.now = originalNow;
+function runTimerAt(timer, now) {
+    Date.now = () => now;
+    try { timer.callback(); } finally { Date.now = originalNow; }
+}
+
+// Lead is 0 here, so the prayer time equals dueAt. A callback well after the prayer is stale: no notification, but later reminders stay scheduled.
+const staleReminder = firstSchedule.find(timer => !timer.cleared);
+runTimerAt(staleReminder, staleReminder.dueAt + LATE_TOLERANCE_MS + 1);
 assert.equal(notificationsShown, 0, 'stale reminder callback must not display a notification');
 assert.ok(timers.filter(timer => !timer.cleared).length > 0, 'stale callback must reschedule later reminders');
 
-// A callback that runs before its target time still displays the reminder.
+// With lead 0 the at-prayer callback runs at its scheduled time and must still notify.
 const onTimeReminder = timers.find(timer => !timer.cleared);
-Date.now = () => originalNow();
-onTimeReminder.callback();
-Date.now = originalNow;
-assert.equal(notificationsShown, 1, 'on-time reminder callback must display a notification');
+runTimerAt(onTimeReminder, onTimeReminder.dueAt);
+assert.equal(notificationsShown, 1, 'on-time reminder callback at its scheduled time must display a notification');
 
 context.phase8ScheduleReminders();
 const secondSchedule = timers.filter(timer => !timer.cleared);
@@ -122,6 +126,21 @@ assert.ok(firstSchedule.every(timer => timer.cleared), 'rescheduling cancels obs
 context.userSettings.notifications = false;
 context.phase8ScheduleReminders();
 assert.equal(timers.filter(timer => !timer.cleared).length, 0, 'disabling reminders cancels every pending timer');
+
+// With a 10-minute lead, the callback runs at prayer minus 10 minutes and must notify; one running after the prayer must not.
+const leadMilliseconds = 10 * 60000;
+context.userSettings.notifications = true;
+context.userSettings.reminderLeadMinutes = 10;
+context.phase8ScheduleReminders();
+const leadReminder = timers.filter(timer => !timer.cleared)[0];
+const shownBeforeLead = notificationsShown;
+runTimerAt(leadReminder, leadReminder.dueAt);
+assert.equal(notificationsShown, shownBeforeLead + 1, 'lead reminder must notify at its scheduled fire time');
+const leadStale = timers.filter(timer => !timer.cleared)[0];
+runTimerAt(leadStale, leadStale.dueAt + leadMilliseconds + LATE_TOLERANCE_MS + 1);
+assert.equal(notificationsShown, shownBeforeLead + 1, 'lead reminder callback after the prayer must not notify');
+assert.ok(timers.filter(timer => !timer.cleared).length > 0, 'lead stale callback must reschedule later reminders');
+context.userSettings.reminderLeadMinutes = 0;
 
 context.userSettings.notifications = true;
 context.phase8ScheduleMidnightRefresh();
