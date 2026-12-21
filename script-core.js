@@ -120,8 +120,13 @@ function gregorianToHijri(date) {
     return { day: d, month: m, monthName: months[m - 1], year: y };
 }
 
+let pendingLocationRequest = null;
+
 function detectLocation() {
+    const request = Symbol();
+    pendingLocationRequest = request;
     if (!navigator.geolocation) {
+        pendingLocationRequest = null;
         updateLocationText('Geolocation is not supported by this browser. Enter coordinates manually in location settings.');
         return;
     }
@@ -129,16 +134,21 @@ function detectLocation() {
     updateLocationText('Detecting location...');
     navigator.geolocation.getCurrentPosition(
         position => {
+            if (pendingLocationRequest !== request) return;
+            pendingLocationRequest = null;
             userSettings.location = {
                 lat: Number(position.coords.latitude.toFixed(6)),
                 lng: Number(position.coords.longitude.toFixed(6))
             };
             userSettings.locationName = formatCoordinates(userSettings.location);
             saveSettings();
+            syncSettingsControls();
             updateLocationDisplay();
             calculatePrayerTimes();
         },
         error => {
+            if (pendingLocationRequest !== request) return;
+            pendingLocationRequest = null;
             const message = error?.code === 1
                 ? 'Location permission denied. Allow access or enter coordinates manually.'
                 : error?.code === 3
@@ -741,6 +751,7 @@ function saveLocationSettings() {
         return;
     }
 
+    pendingLocationRequest = null;
     userSettings.location = { lat: Number(latitude.toFixed(6)), lng: Number(longitude.toFixed(6)) };
     userSettings.locationName = formatCoordinates(userSettings.location);
     userSettings.timeZone = timeZone;
@@ -760,6 +771,7 @@ function setSettingsMessage(message, error = false) {
 
 function resetSettings() {
     if (!window.confirm('Reset DeenTime settings stored on this device? This restores the default location, calculation method, madhab, time format, theme, reminder lead time and selected prayer reminders, Tasbih target and dhikr, turns notifications off, and clears your Tasbih count.')) return;
+    pendingLocationRequest = null;
     safeStorageRemove(SETTINGS_STORAGE_KEY);
     safeStorageRemove(LEGACY_SETTINGS_STORAGE_KEY);
     Object.assign(userSettings, getDefaultSettings());
