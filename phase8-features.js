@@ -134,13 +134,28 @@ function phase8ApplySettingsBackup(settings) {
 function phase8ExportSettings() {
     const blob = new Blob([JSON.stringify(phase8CreateSettingsBackup(), null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'deentime-settings-backup.json';
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(url);
+    let revoked = false;
+    const revoke = () => {
+        if (revoked) return;
+        revoked = true;
+        URL.revokeObjectURL(url);
+    };
+    let link = null;
+    try {
+        link = document.createElement('a');
+        link.href = url;
+        link.download = 'deentime-settings-backup.json';
+        document.body.appendChild(link);
+        link.click();
+    } catch (error) {
+        revoke();
+        phase8SetBackupStatus('Settings backup could not be downloaded.', true);
+        return;
+    } finally {
+        if (link) link.remove();
+    }
+    // Keep the URL alive until the browser has taken the download reference.
+    setTimeout(revoke, 1000);
     phase8SetBackupStatus('Settings backup downloaded.');
 }
 
