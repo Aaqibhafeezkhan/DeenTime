@@ -4,11 +4,16 @@ const path = require('node:path');
 const vm = require('node:vm');
 const source = fs.readFileSync(path.join(__dirname, '..', 'phase8-features.js'), 'utf8');
 const timers = [];
-const realDateNow = Date.now;
+const NativeDate = Date;
+let clockNow = NativeDate.now();
+class MockDate extends NativeDate {
+    constructor(...args) { super(...(args.length ? args : [clockNow])); }
+    static now() { return clockNow; }
+}
 const windowObject = { addEventListener() {}, confirm() { return true; }, Notification: { permission: 'granted' } };
 const context = {
-    console, Date, Math, Intl,
-    setTimeout(callback, delay) { const timer = { callback, delay, dueAt: realDateNow() + delay, cleared: false }; timers.push(timer); return timer; },
+    console, Date: MockDate, Math, Intl,
+    setTimeout(callback, delay) { const timer = { callback, delay, dueAt: MockDate.now() + delay, cleared: false }; timers.push(timer); return timer; },
     clearTimeout(timer) { if (timer) timer.cleared = true; },
     document: { addEventListener() {}, getElementById() { return null; }, querySelectorAll() { return []; } },
     window: windowObject,
@@ -98,18 +103,18 @@ const firstSchedule = timers.filter(timer => !timer.cleared);
 assert.ok(firstSchedule.length > 0, 'granted permission and selected prayers schedule foreground reminders');
 assert.ok(firstSchedule.every(timer => timer.delay > 0 && timer.delay <= 2147483647));
 // Each reminder timer fires at dueAt (prayer time minus lead). Run callbacks with the clock set to a chosen instant.
-const LATE_TOLERANCE_MS = 60000;
+const FIRST_MILLISECOND_AFTER_PRAYER_MS = 1;
 let notificationsShown = 0;
 context.Notification = Object.assign(function Notification() { notificationsShown++; }, { permission: 'granted' });
-const originalNow = Date.now;
 function runTimerAt(timer, now) {
-    Date.now = () => now;
-    try { timer.callback(); } finally { Date.now = originalNow; }
+    const previousNow = clockNow;
+    clockNow = now;
+    try { timer.callback(); } finally { clockNow = previousNow; }
 }
 
 // Lead is 0 here, so the prayer time equals dueAt. A callback well after the prayer is stale: no notification, but later reminders stay scheduled.
 const staleReminder = firstSchedule.find(timer => !timer.cleared);
-runTimerAt(staleReminder, staleReminder.dueAt + LATE_TOLERANCE_MS + 1);
+runTimerAt(staleReminder, staleReminder.dueAt + FIRST_MILLISECOND_AFTER_PRAYER_MS);
 assert.equal(notificationsShown, 0, 'stale reminder callback must not display a notification');
 assert.ok(timers.filter(timer => !timer.cleared).length > 0, 'stale callback must reschedule later reminders');
 
@@ -137,7 +142,7 @@ const shownBeforeLead = notificationsShown;
 runTimerAt(leadReminder, leadReminder.dueAt);
 assert.equal(notificationsShown, shownBeforeLead + 1, 'lead reminder must notify at its scheduled fire time');
 const leadStale = timers.filter(timer => !timer.cleared)[0];
-runTimerAt(leadStale, leadStale.dueAt + leadMilliseconds + LATE_TOLERANCE_MS + 1);
+runTimerAt(leadStale, leadStale.dueAt + leadMilliseconds + FIRST_MILLISECOND_AFTER_PRAYER_MS);
 assert.equal(notificationsShown, shownBeforeLead + 1, 'lead reminder callback after the prayer must not notify');
 assert.ok(timers.filter(timer => !timer.cleared).length > 0, 'lead stale callback must reschedule later reminders');
 context.userSettings.reminderLeadMinutes = 0;
