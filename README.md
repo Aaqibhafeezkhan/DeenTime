@@ -120,7 +120,13 @@ If the settings match and a discrepancy remains, document the evidence and inves
 
 ## Contributing
 
-DeenTime welcomes focused improvements to correctness, accessibility, privacy, documentation, and usability. Start with the [contributor guide](CONTRIBUTING.md) and browse [open issues](https://github.com/Aaqibhafeezkhan/DeenTime/issues).
+DeenTime welcomes focused improvements to correctness, accessibility, privacy, documentation, and usability. Start with the [contributor guide](CONTRIBUTING.md) and browse the [complete open issue list](https://github.com/Aaqibhafeezkhan/DeenTime/issues).
+
+Ready-to-claim tasks are available in these open, unassigned queues:
+
+- [Good first issues](https://github.com/Aaqibhafeezkhan/DeenTime/issues?q=is%3Aissue+is%3Aopen+no%3Aassignee+label%3A%22good+first+issue%22)
+- [Up for grabs](https://github.com/Aaqibhafeezkhan/DeenTime/issues?q=is%3Aissue+is%3Aopen+no%3Aassignee+label%3A%22up-for-grabs%22)
+- [Help wanted](https://github.com/Aaqibhafeezkhan/DeenTime/issues?q=is%3Aissue+is%3Aopen+no%3Aassignee+label%3A%22help+wanted%22)
 
 ## PWA and offline behavior
 
