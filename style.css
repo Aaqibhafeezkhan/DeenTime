@@ -152,3 +152,72 @@ dialog::backdrop {
         font-size: 2rem;
     }
 }
+
+
+@media print {
+    @page {
+        margin: 12mm;
+    }
+
+    body * {
+        visibility: hidden !important;
+    }
+
+    #prayerTimetablePanel,
+    #prayerTimetablePanel * {
+        visibility: visible !important;
+    }
+
+    #prayerTimetablePanel {
+        display: block !important;
+        position: absolute !important;
+        inset: 0 auto auto 0 !important;
+        width: 100% !important;
+        padding: 0 !important;
+        margin: 0 !important;
+        border: 0 !important;
+        border-radius: 0 !important;
+        box-shadow: none !important;
+        color: #111 !important;
+        background: #fff !important;
+        overflow: visible !important;
+    }
+
+    #prayerTimetablePanel .timetable-controls,
+    #prayerTimetablePanel button,
+    #prayerTimetablePanel input {
+        display: none !important;
+    }
+
+    #prayerTimetableHeading,
+    #prayerTimetableLocation {
+        color: #111 !important;
+    }
+
+    #prayerTimetableTable {
+        overflow: visible !important;
+    }
+
+    #prayerTimetableTable table {
+        width: 100% !important;
+        border-collapse: collapse !important;
+        font-size: 9pt !important;
+    }
+
+    #prayerTimetableTable thead {
+        display: table-header-group;
+    }
+
+    #prayerTimetableTable tr {
+        break-inside: avoid;
+        page-break-inside: avoid;
+    }
+
+    #prayerTimetableTable th,
+    #prayerTimetableTable td {
+        padding: 4pt 5pt !important;
+        color: #111 !important;
+        border-bottom: 1px solid #ccc !important;
+        white-space: nowrap !important;
+    }
+}

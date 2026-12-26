@@ -122,11 +122,20 @@
             </div>
 
             <div id="prayerTimetablePanel" class="hidden bg-white dark:bg-gray-800 rounded-2xl p-4 shadow-md" aria-labelledby="prayerTimetableHeading">
-                <div class="flex items-center justify-between gap-3 mb-4">
+                <div class="flex items-center justify-between gap-3 mb-4 timetable-controls">
                     <button type="button" id="previousPrayerMonth" aria-label="Previous timetable month" class="w-10 h-10 rounded-full bg-gray-100 dark:bg-gray-700">‹</button>
                     <h3 id="prayerTimetableHeading" class="font-bold text-gray-800 dark:text-white text-center" aria-live="polite">Monthly prayer timetable</h3>
                     <button type="button" id="nextPrayerMonth" aria-label="Next timetable month" class="w-10 h-10 rounded-full bg-gray-100 dark:bg-gray-700">›</button>
                 </div>
+                <div class="flex flex-wrap items-center justify-between gap-3 mb-3 timetable-controls">
+                    <label class="text-sm text-gray-600 dark:text-gray-300" for="prayerTimetableMonth">Choose month and year</label>
+                    <input id="prayerTimetableMonth" type="month" aria-label="Choose timetable month and year" class="p-2 rounded-lg border border-gray-200 dark:border-gray-600 dark:bg-gray-700 dark:text-white">
+                </div>
+                <div class="flex flex-wrap justify-end gap-2 mb-3 timetable-controls">
+                    <button id="exportPrayerTimetableCsv" type="button" class="border border-teal-500 text-teal-700 dark:text-teal-300 px-3 py-2 rounded-lg">Export CSV</button>
+                    <button id="printPrayerTimetable" type="button" class="bg-teal-600 text-white px-3 py-2 rounded-lg">Print timetable</button>
+                </div>
+                <p id="prayerTimetableActionStatus" class="text-xs text-gray-500 dark:text-gray-400 mb-3" role="status" aria-live="polite"></p>
                 <p id="prayerTimetableLocation" class="text-xs text-gray-500 dark:text-gray-400 mb-3"></p>
                 <div id="prayerTimetableTable" class="overflow-x-auto" tabindex="0" aria-label="Monthly prayer timetable table"></div>
             </div>
@@ -272,6 +281,7 @@
                         </label>
                     </div>
                     <p id="notificationStatus" class="text-xs text-gray-500 dark:text-gray-400" role="status" aria-live="polite"></p>
+                    <button id="sendTestNotification" type="button" class="text-sm border border-teal-500 text-teal-700 dark:text-teal-300 px-3 py-2 rounded-lg">Send test notification</button>
                     <p class="text-xs text-gray-500 dark:text-gray-400">Prayer reminders use browser notifications and run only while DeenTime is open. They are not guaranteed when the browser or app is closed.</p>
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <label class="text-sm text-gray-600 dark:text-gray-400" for="reminderLeadTime">Reminder lead time
