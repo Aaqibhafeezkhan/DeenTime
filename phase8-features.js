@@ -6,30 +6,46 @@ let phase8Ready = false;
 let phase8ReminderTimers = [];
 let phase8MidnightTimer = null;
 
-function phase8CreateSettingsBackup() {
+const phase8BackupGroups = {
+    locationCalculation: ['location', 'locationName', 'timeZone', 'calcMethod', 'madhab', 'highLats', 'perPrayerMinuteAdjustments'],
+    appearance: ['timeFormat', 'theme'],
+    tasbih: ['tasbihTarget', 'currentDhikr'],
+    reminders: ['reminderLeadMinutes', 'reminderPrayers', 'quietHours']
+};
+
+function phase8SelectedBackupCategories() {
+    const allControls = typeof document.querySelectorAll === 'function'
+        ? [...document.querySelectorAll('[data-backup-category]')]
+        : [];
+    if (!allControls.length) return Object.keys(phase8BackupGroups);
+    const selected = allControls.filter(input => input.checked).map(input => input.value);
+    return [...new Set(selected.filter(key => Object.hasOwn(phase8BackupGroups, key)))];
+}
+
+function phase8CreateSettingsBackup(categories = phase8SelectedBackupCategories()) {
+    const selected = [...new Set(categories)].filter(key => Object.hasOwn(phase8BackupGroups, key));
+    if (!selected.length) throw new Error('Select at least one settings category to export.');
+    const settings = {};
+    for (const category of selected) {
+        for (const key of phase8BackupGroups[category]) {
+            settings[key] = key === 'location' ? { ...userSettings.location }
+                : key === 'reminderPrayers' ? { ...userSettings.reminderPrayers }
+                : key === 'perPrayerMinuteAdjustments' ? (typeof normalizePrayerMinuteAdjustments === 'function' ? normalizePrayerMinuteAdjustments(userSettings.perPrayerMinuteAdjustments) : { fajr: 0, dhuhr: 0, asr: 0, maghrib: 0, isha: 0 })
+                : key === 'quietHours' ? (typeof normalizeQuietHours === 'function' ? normalizeQuietHours(userSettings.quietHours) : { enabled: false, start: '22:00', end: '06:00' })
+                : userSettings[key];
+        }
+    }
     return {
         schema: phase8BackupSchema,
         version: 1,
         exportedAt: new Date().toISOString(),
-        settings: {
-            location: { lat: userSettings.location.lat, lng: userSettings.location.lng },
-            locationName: userSettings.locationName,
-            timeZone: userSettings.timeZone,
-            calcMethod: userSettings.calcMethod,
-            madhab: userSettings.madhab,
-            highLats: userSettings.highLats,
-            timeFormat: userSettings.timeFormat,
-            theme: userSettings.theme,
-            tasbihTarget: userSettings.tasbihTarget,
-            currentDhikr: userSettings.currentDhikr,
-            reminderLeadMinutes: userSettings.reminderLeadMinutes,
-            reminderPrayers: { ...userSettings.reminderPrayers }
-        }
+        categories: selected,
+        settings
     };
 }
 
 function phase8ValidateSettingsBackup(payload) {
-    const topLevel = ['schema', 'version', 'exportedAt', 'settings'];
+    const topLevel = ['schema', 'version', 'exportedAt', 'categories', 'settings'];
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)
         || Object.keys(payload).some(key => !topLevel.includes(key))
         || payload.schema !== phase8BackupSchema || payload.version !== 1
@@ -37,9 +53,19 @@ function phase8ValidateSettingsBackup(payload) {
         || !payload.settings || typeof payload.settings !== 'object' || Array.isArray(payload.settings)) {
         throw new Error('This is not a supported DeenTime settings backup.');
     }
-    const allowed = ['location', 'locationName', 'timeZone', 'calcMethod', 'madhab', 'highLats', 'timeFormat', 'theme', 'tasbihTarget', 'currentDhikr', 'reminderLeadMinutes', 'reminderPrayers'];
+    const allowed = Object.values(phase8BackupGroups).flat();
     const source = payload.settings;
-    if (!Object.keys(source).length || Object.keys(source).some(key => !allowed.includes(key))) throw new Error('The backup contains unsupported settings.');
+    const categories = payload.categories === undefined ? Object.keys(phase8BackupGroups) : payload.categories;
+    if (!Array.isArray(categories) || !categories.length
+        || new Set(categories).size !== categories.length
+        || categories.some(key => !Object.hasOwn(phase8BackupGroups, key))) {
+        throw new Error('The backup contains unsupported settings categories.');
+    }
+    const categoryAllowed = new Set(categories.flatMap(key => phase8BackupGroups[key]));
+    if (!Object.keys(source).length
+        || Object.keys(source).some(key => !allowed.includes(key) || !categoryAllowed.has(key))) {
+        throw new Error('The backup contains unsupported settings.');
+    }
 
     const next = {
         ...userSettings,
@@ -92,6 +118,27 @@ function phase8ValidateSettingsBackup(payload) {
     if (Object.hasOwn(source, 'currentDhikr')) {
         if (!['SubhanAllah', 'Alhamdulillah', 'Allahu Akbar'].includes(source.currentDhikr)) throw new Error('The backup contains an unsupported dhikr.');
         next.currentDhikr = source.currentDhikr;
+    }
+    if (Object.hasOwn(source, 'perPrayerMinuteAdjustments')) {
+        const value = source.perPrayerMinuteAdjustments;
+        if (!value || typeof value !== 'object' || Array.isArray(value)
+            || Object.keys(value).some(key => !['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'].includes(key))
+            || Object.values(value).some(minutes => !Number.isInteger(minutes) || minutes < -30 || minutes > 30)) {
+            throw new Error('The backup contains invalid per-prayer minute adjustments.');
+        }
+        next.perPrayerMinuteAdjustments = typeof normalizePrayerMinuteAdjustments === 'function'
+            ? normalizePrayerMinuteAdjustments(value) : { ...value };
+    }
+    if (Object.hasOwn(source, 'quietHours')) {
+        const value = source.quietHours;
+        if (!value || typeof value !== 'object' || Array.isArray(value)
+            || Object.keys(value).some(key => !['enabled', 'start', 'end'].includes(key))
+            || typeof value.enabled !== 'boolean'
+            || typeof value.start !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(value.start)
+            || typeof value.end !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(value.end)) {
+            throw new Error('The backup contains invalid quiet-hours settings.');
+        }
+        next.quietHours = { ...value };
     }
     if (Object.hasOwn(source, 'reminderLeadMinutes')) {
         if (![0, 5, 10].includes(source.reminderLeadMinutes)) throw new Error('The backup contains an unsupported reminder lead time.');
@@ -176,7 +223,14 @@ function phase8ApplySettingsBackup(settings) {
 }
 
 function phase8ExportSettings() {
-    const blob = new Blob([JSON.stringify(phase8CreateSettingsBackup(), null, 2)], { type: 'application/json' });
+    let backup;
+    try {
+        backup = phase8CreateSettingsBackup();
+    } catch (error) {
+        phase8SetBackupStatus(error.message || 'Select one or more categories to export.', true);
+        return;
+    }
+    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     let revoked = false;
     const revoke = () => {
@@ -203,13 +257,35 @@ function phase8ExportSettings() {
     phase8SetBackupStatus('Settings backup downloaded.');
 }
 
+function phase8SelectedRestoreCategories() {
+    const allControls = typeof document.querySelectorAll === 'function'
+        ? [...document.querySelectorAll('[data-restore-category]')]
+        : [];
+    if (!allControls.length) return Object.keys(phase8BackupGroups);
+    const selected = allControls.filter(input => input.checked).map(input => input.value);
+    return [...new Set(selected.filter(key => Object.hasOwn(phase8BackupGroups, key)))];
+}
+
 async function phase8ImportSettingsFile(event) {
     const input = event.target;
     const file = input.files && input.files[0];
     if (!file) return;
     try {
         if (file.size > 1048576) throw new Error('The backup file is larger than 1 MB.');
-        const validated = phase8ValidateSettingsBackup(JSON.parse(await file.text()));
+        const payload = JSON.parse(await file.text());
+        const availableCategories = payload.categories === undefined
+            ? Object.keys(phase8BackupGroups)
+            : payload.categories;
+        const selectedCategories = phase8SelectedRestoreCategories()
+            .filter(category => availableCategories.includes(category));
+        if (!selectedCategories.length) throw new Error('Select at least one category that exists in this backup.');
+        const includedFields = new Set(selectedCategories.flatMap(category => phase8BackupGroups[category]));
+        const selectedPayload = {
+            ...payload,
+            categories: selectedCategories,
+            settings: Object.fromEntries(Object.entries(payload.settings || {}).filter(([key]) => includedFields.has(key)))
+        };
+        const validated = phase8ValidateSettingsBackup(selectedPayload);
         if (!window.confirm('Apply the settings in this backup? Your current settings will be replaced, but browser permission grants and the Tasbih count will not be imported.')) {
             phase8SetBackupStatus('Import cancelled. Your settings were not changed.');
             return;
@@ -224,6 +300,10 @@ async function phase8ImportSettingsFile(event) {
 
 function phase8NormalizeReminderSettings() {
     if (![0, 5, 10].includes(userSettings.reminderLeadMinutes)) userSettings.reminderLeadMinutes = 5;
+    if (typeof normalizePrayerMinuteAdjustments === 'function')
+        userSettings.perPrayerMinuteAdjustments = normalizePrayerMinuteAdjustments(userSettings.perPrayerMinuteAdjustments);
+    if (typeof normalizeQuietHours === 'function')
+        userSettings.quietHours = normalizeQuietHours(userSettings.quietHours);
     const selected = userSettings.reminderPrayers && typeof userSettings.reminderPrayers === 'object' ? userSettings.reminderPrayers : {};
     userSettings.reminderPrayers = Object.fromEntries(phase8PrayerOrder.map(key => [key, typeof selected[key] === 'boolean' ? selected[key] : true]));
 }
@@ -231,6 +311,16 @@ function phase8NormalizeReminderSettings() {
 function phase8SyncReminderControls() {
     const lead = document.getElementById('reminderLeadTime');
     if (lead) lead.value = String(userSettings.reminderLeadMinutes);
+    const quiet = userSettings.quietHours || { enabled: false, start: '22:00', end: '06:00' };
+    const enabled = document.getElementById('quietHoursEnabled');
+    const start = document.getElementById('quietHoursStart');
+    const end = document.getElementById('quietHoursEnd');
+    if (enabled) enabled.checked = quiet.enabled;
+    if (start) start.value = quiet.start;
+    if (end) end.value = quiet.end;
+    document.querySelectorAll('[data-prayer-minute-adjustment]').forEach(input => {
+        input.value = String(userSettings.perPrayerMinuteAdjustments?.[input.dataset.prayerMinuteAdjustment] ?? 0);
+    });
     document.querySelectorAll('[data-reminder-prayer]').forEach(input => {
         input.checked = Boolean(userSettings.reminderPrayers[input.dataset.reminderPrayer]);
     });
@@ -239,6 +329,28 @@ function phase8SyncReminderControls() {
 function phase8ClearReminderTimers() {
     phase8ReminderTimers.forEach(timer => clearTimeout(timer));
     phase8ReminderTimers = [];
+}
+
+function phase8IsQuietHours(date) {
+    const quiet = userSettings.quietHours || { enabled: false, start: '22:00', end: '06:00' };
+    if (!quiet.enabled || quiet.start === quiet.end) return false;
+    const parts = new Intl.DateTimeFormat('en-GB', {
+        timeZone: userSettings.timeZone,
+        hour: '2-digit',
+        minute: '2-digit',
+        hourCycle: 'h23'
+    }).formatToParts(date);
+    const clock = parts.find(part => part.type === 'hour').value + ':' + parts.find(part => part.type === 'minute').value;
+    return quiet.start < quiet.end
+        ? clock >= quiet.start && clock < quiet.end
+        : clock >= quiet.start || clock < quiet.end;
+}
+
+function phase8PrayerTargetDate(key, date, time) {
+    if (typeof getPrayerTargetDate === 'function') return getPrayerTargetDate(key, date, time);
+    const [hour, minute] = parseTime(time);
+    const parts = getTimeZoneDateParts(date, userSettings.timeZone);
+    return zonedTimeToDate(parts.year, parts.month, parts.day, hour, minute, userSettings.timeZone);
 }
 
 function phase8ScheduleReminders() {
@@ -253,13 +365,12 @@ function phase8ScheduleReminders() {
         const times = getPrayerTimesForDate(localDay);
         for (const key of phase8PrayerOrder) {
             if (!userSettings.reminderPrayers[key]) continue;
-            const [hour, minute] = parseTime(times[key]);
-            const prayerAt = zonedTimeToDate(parts.year, parts.month, parts.day, hour, minute, userSettings.timeZone);
+            const prayerAt = phase8PrayerTargetDate(key, localDay, times[key]);
             const delay = prayerAt.getTime() - leadMilliseconds - now.getTime();
             if (delay <= 0 || delay > 2147483647) continue;
             phase8ReminderTimers.push(setTimeout(() => {
                 try {
-                    if (Date.now() <= prayerAt.getTime() && userSettings.notifications && Notification.permission === 'granted' && userSettings.reminderPrayers[key]) {
+                    if (Date.now() <= prayerAt.getTime() && userSettings.notifications && Notification.permission === 'granted' && userSettings.reminderPrayers[key] && !phase8IsQuietHours(new Date())) {
                         new Notification(`${prayerNames[key].name} prayer`, {
                             body: leadMilliseconds ? `Your ${prayerNames[key].name} prayer time is approaching.` : `It is time for ${prayerNames[key].name} prayer.`,
                             tag: `deentime-${key}-${parts.year}-${parts.month}-${parts.day}`
@@ -342,6 +453,134 @@ function phase8BuildTimetableCsv(year, monthIndex) {
         ...phase8PrayerOrder.map(key => row.times[key])
     ]));
     return lines.map(line => line.map(phase8CsvCell).join(',')).join('\r\n') + '\r\n';
+}
+
+function phase8EscapeIcs(value) {
+    return String(value ?? '').replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/,/g, '\\,').replace(/;/g, '\\;');
+}
+
+function phase8IcsUtc(date) {
+    return date.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
+}
+
+function phase8BuildPrayerTimesIcs(startDate, endDate) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate) || startDate > endDate) {
+        throw new Error('Choose a valid date range; the end date must not be before the start date.');
+    }
+    const first = new Date(startDate + 'T12:00:00Z');
+    const last = new Date(endDate + 'T12:00:00Z');
+    if (!Number.isFinite(first.getTime()) || !Number.isFinite(last.getTime())
+        || first.toISOString().slice(0, 10) !== startDate || last.toISOString().slice(0, 10) !== endDate) {
+        throw new Error('Choose valid calendar dates.');
+    }
+    const days = Math.round((last.getTime() - first.getTime()) / 86400000) + 1;
+    if (days > 366) throw new Error('Choose a range of 366 days or fewer.');
+    const events = [];
+    for (let offset = 0; offset < days; offset++) {
+        const utcDay = new Date(first.getTime() + offset * 86400000);
+        const year = utcDay.getUTCFullYear();
+        const month = utcDay.getUTCMonth() + 1;
+        const day = utcDay.getUTCDate();
+        const localNoon = zonedTimeToDate(year, month, day, 12, 0, userSettings.timeZone);
+        const parts = getTimeZoneDateParts(localNoon, userSettings.timeZone);
+        const times = getPrayerTimesForDate(localNoon);
+        for (const key of phase8PrayerOrder) {
+            const at = phase8PrayerTargetDate(key, localNoon, times[key]);
+            const uid = `${key}-${parts.year}${String(parts.month).padStart(2, '0')}${String(parts.day).padStart(2, '0')}@${userSettings.timeZone}`;
+            events.push([
+                'BEGIN:VEVENT',
+                'UID:' + phase8EscapeIcs(uid),
+                'DTSTAMP:' + phase8IcsUtc(new Date()),
+                'DTSTART:' + phase8IcsUtc(at),
+                'DTEND:' + phase8IcsUtc(new Date(at.getTime() + 60000)),
+                'SUMMARY:' + phase8EscapeIcs(prayerNames[key].name + ' prayer'),
+                'DESCRIPTION:' + phase8EscapeIcs('Calculated using ' + userSettings.calcMethod + ', ' + userSettings.madhab + '. Location: ' + (userSettings.locationName || formatCoordinates(userSettings.location)) + '. Time zone: ' + userSettings.timeZone + '.'),
+                'END:VEVENT'
+            ].join('\\r\\n'));
+        }
+    }
+    return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//DeenTime//Prayer Times//EN', 'CALSCALE:GREGORIAN', ...events, 'END:VCALENDAR', ''].join('\\r\\n');
+}
+
+function phase8ExportPrayerTimesIcs() {
+    const start = document.getElementById('prayerIcsStart')?.value;
+    const end = document.getElementById('prayerIcsEnd')?.value;
+    let url = '';
+    let link = null;
+    try {
+        if (!start || !end) throw new Error('Choose a start and end date.');
+        const content = phase8BuildPrayerTimesIcs(start, end);
+        url = URL.createObjectURL(new Blob([content], { type: 'text/calendar;charset=utf-8' }));
+        link = document.createElement('a');
+        link.href = url;
+        link.download = `deentime-prayer-times-${start}-to-${end}.ics`;
+        document.body.appendChild(link);
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        phase8SetTimetableStatus('Prayer calendar exported.');
+    } catch (error) {
+        if (url) URL.revokeObjectURL(url);
+        phase8SetTimetableStatus(error.message || 'Prayer calendar could not be exported.', true);
+    } finally {
+        if (link) link.remove();
+    }
+}
+
+function phase8GetPrayerMethodComparisons(date = new Date()) {
+    const parts = getTimeZoneDateParts(date, userSettings.timeZone);
+    const timezoneOffset = getTimeZoneOffsetHours(userSettings.timeZone, date);
+    return CALCULATION_METHODS.map(method => {
+        const calculator = new PrayTimes(method);
+        calculator.adjust({
+            asrMethod: userSettings.madhab === 'Hanafi' ? 2 : 1,
+            highLats: userSettings.highLats || undefined
+        });
+        const times = calculator.getTimes(
+            [parts.year, parts.month, parts.day],
+            [userSettings.location.lat, userSettings.location.lng],
+            timezoneOffset,
+            0,
+            userSettings.timeFormat
+        );
+        return { method, times };
+    });
+}
+
+function phase8RenderPrayerMethodComparisons() {
+    const container = document.getElementById('prayerMethodComparisonTable');
+    if (!container) return;
+    container.textContent = '';
+    const table = document.createElement('table');
+    table.className = 'min-w-full text-sm text-left';
+    const headerRow = document.createElement('tr');
+    for (const label of ['Calculation method', 'Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha']) {
+        const cell = document.createElement('th');
+        cell.scope = 'col';
+        cell.textContent = label;
+        cell.className = 'px-3 py-2 whitespace-nowrap';
+        headerRow.appendChild(cell);
+    }
+    const thead = document.createElement('thead');
+    thead.appendChild(headerRow);
+    const tbody = document.createElement('tbody');
+    for (const item of phase8GetPrayerMethodComparisons()) {
+        const row = document.createElement('tr');
+        row.className = 'border-t border-gray-100 dark:border-gray-700';
+        const method = document.createElement('th');
+        method.scope = 'row';
+        method.textContent = item.method + (item.method === userSettings.calcMethod ? ' (selected)' : '');
+        method.className = 'px-3 py-2 whitespace-nowrap';
+        row.appendChild(method);
+        for (const key of phase8PrayerOrder) {
+            const cell = document.createElement('td');
+            cell.className = 'px-3 py-2 whitespace-nowrap';
+            cell.textContent = formatAdjustedPrayerTime(item.times[key], getPrayerMinuteAdjustment(key));
+            row.appendChild(cell);
+        }
+        tbody.appendChild(row);
+    }
+    table.append(thead, tbody);
+    container.appendChild(table);
 }
 
 function phase8SetTimetableStatus(message, error = false) {
@@ -465,18 +704,17 @@ function phase8GetFastingSchedule(now = new Date()) {
     const todayParts = getTimeZoneDateParts(now, userSettings.timeZone);
     const today = zonedTimeToDate(todayParts.year, todayParts.month, todayParts.day, 12, 0, userSettings.timeZone);
     const todayTimes = getPrayerTimesForDate(today);
-    const [maghribHour, maghribMinute] = parseTime(todayTimes.maghrib);
-    const maghribAt = zonedTimeToDate(todayParts.year, todayParts.month, todayParts.day, maghribHour, maghribMinute, userSettings.timeZone);
+    const maghribAt = phase8PrayerTargetDate('maghrib', today, todayTimes.maghrib);
     const fastingDate = now.getTime() >= maghribAt.getTime() ? addDaysInTimeZone(today, 1, userSettings.timeZone) : today;
     const parts = getTimeZoneDateParts(fastingDate, userSettings.timeZone);
     const times = getPrayerTimesForDate(fastingDate);
-    const [fajrHour, fajrMinute] = parseTime(times.fajr);
-    const [iftarHour, iftarMinute] = parseTime(times.maghrib);
+    const fajrAt = phase8PrayerTargetDate('fajr', fastingDate, times.fajr);
+    const fastingMaghribAt = phase8PrayerTargetDate('maghrib', fastingDate, times.maghrib);
     return {
         date: fastingDate,
         dateParts: parts,
-        fajrAt: zonedTimeToDate(parts.year, parts.month, parts.day, fajrHour, fajrMinute, userSettings.timeZone),
-        maghribAt: zonedTimeToDate(parts.year, parts.month, parts.day, iftarHour, iftarMinute, userSettings.timeZone),
+        fajrAt,
+        maghribAt: fastingMaghribAt,
         fajr: times.fajr,
         maghrib: times.maghrib
     };
@@ -525,6 +763,44 @@ function phase8Init() {
         else phase8RenderTimetable();
     });
     document.getElementById('exportPrayerTimetableCsv')?.addEventListener('click', phase8ExportTimetableCsv);
+    document.getElementById('exportPrayerTimesIcs')?.addEventListener('click', phase8ExportPrayerTimesIcs);
+    document.getElementById('comparePrayerMethods')?.addEventListener('click', () => {
+        const table = document.getElementById('prayerMethodComparisonTable');
+        if (!table) return;
+        const shouldShow = table.classList.contains('hidden');
+        if (shouldShow) phase8RenderPrayerMethodComparisons();
+        table.classList.toggle('hidden', !shouldShow);
+    });
+    document.getElementById('quietHoursEnabled')?.addEventListener('change', event => {
+        userSettings.quietHours.enabled = event.target.checked;
+        saveSettings();
+        phase8ScheduleReminders();
+    });
+    for (const [id, key] of [['quietHoursStart', 'start'], ['quietHoursEnd', 'end']]) {
+        document.getElementById(id)?.addEventListener('change', event => {
+            if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(event.target.value)) {
+                phase8SyncReminderControls();
+                return;
+            }
+            userSettings.quietHours[key] = event.target.value;
+            saveSettings();
+            phase8ScheduleReminders();
+        });
+    }
+    document.querySelectorAll('[data-prayer-minute-adjustment]').forEach(input => {
+        input.addEventListener('change', () => {
+            const key = input.dataset.prayerMinuteAdjustment;
+            const value = Number(input.value);
+            if (!phase8PrayerOrder.includes(key) || !Number.isInteger(value) || value < -30 || value > 30) {
+                phase8SyncReminderControls();
+                return;
+            }
+            userSettings.perPrayerMinuteAdjustments[key] = value;
+            saveSettings();
+            calculatePrayerTimes();
+            phase8ScheduleReminders();
+        });
+    });
     document.getElementById('printPrayerTimetable')?.addEventListener('click', () => window.print());
     document.getElementById('sendTestNotification')?.addEventListener('click', phase8SendTestNotification);
     document.getElementById('exportSettingsButton')?.addEventListener('click', phase8ExportSettings);

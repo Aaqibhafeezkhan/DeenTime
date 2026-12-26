@@ -22,9 +22,10 @@ function createHarness(confirmAnswer) {
         SETTINGS_STORAGE_KEY: 'deenTimeSettings',
         LEGACY_SETTINGS_STORAGE_KEY: 'azaanSettings',
         tasbihCount: 17,
-        userSettings: { calcMethod: 'ISNA', theme: 'dark', tasbihTarget: 99, currentDhikr: 'Alhamdulillah' },
+        userSettings: { calcMethod: 'ISNA', theme: 'dark', tasbihTarget: 99, currentDhikr: 'Alhamdulillah', perPrayerMinuteAdjustments: { fajr: 5 }, quietHours: { enabled: true, start: '22:00', end: '06:00' } },
+        prayerTimesCalc: { setMethod() {}, adjust() {} },
         window: { confirm: message => { prompts.push(message); return confirmAnswer; } },
-        getDefaultSettings: () => ({ calcMethod: 'MWL', theme: 'auto', tasbihTarget: 33, currentDhikr: 'SubhanAllah' }),
+        getDefaultSettings: () => ({ calcMethod: 'MWL', theme: 'auto', tasbihTarget: 33, currentDhikr: 'SubhanAllah', perPrayerMinuteAdjustments: { fajr: 0 }, quietHours: { enabled: false, start: '22:00', end: '06:00' } }),
         safeStorageRemove: key => storage.delete(key),
         saveSettings() { storage.set('deenTimeSettings', JSON.stringify(context.userSettings)); },
         phase7ApplyTasbihState: state => calls.push(['tasbih', { ...state }]),
@@ -62,7 +63,9 @@ const promptWordFor = {
     tasbihTarget: /Tasbih target/u,
     currentDhikr: /dhikr/iu,
     reminderLeadMinutes: /reminder lead time/iu,
-    reminderPrayers: /selected prayer reminders/iu
+    reminderPrayers: /selected prayer reminders/iu,
+    perPrayerMinuteAdjustments: /per-prayer minute adjustments/iu,
+    quietHours: /quiet-hours settings/iu
 };
 for (const key of Object.keys(realDefaults)) {
     assert.ok(promptWordFor[key], `add a prompt check for the new default "${key}"`);
@@ -77,7 +80,7 @@ const confirmed = createHarness(true);
 assert.equal(confirmed.storage.has('azaanSettings'), false, 'confirm should remove legacy settings');
 assert.equal(confirmed.storage.has('deenTimeTasbihState'), false, 'confirm should remove Tasbih state');
 assert.equal(confirmed.storage.get('unrelatedAppData'), 'keep me', 'confirm should not clear unrelated data');
-assert.deepEqual(JSON.parse(confirmed.storage.get('deenTimeSettings')), { calcMethod: 'MWL', theme: 'auto', tasbihTarget: 33, currentDhikr: 'SubhanAllah' }, 'confirm should store default settings');
+assert.deepEqual(JSON.parse(confirmed.storage.get('deenTimeSettings')), { calcMethod: 'MWL', theme: 'auto', tasbihTarget: 33, currentDhikr: 'SubhanAllah', perPrayerMinuteAdjustments: { fajr: 0 }, quietHours: { enabled: false, start: '22:00', end: '06:00' } }, 'confirm should store default settings');
 assert.equal(confirmed.context.tasbihCount, 0, 'confirm should reset the Tasbih count');
 assert.deepEqual(confirmed.calls.find(([name]) => name === 'tasbih'), ['tasbih', { count: 0, target: 33, dhikr: 'SubhanAllah' }], 'confirm should refresh the Tasbih display');
 assert.deepEqual(confirmed.calls.at(-1), ['message', 'Local DeenTime settings were reset.'], 'confirm should report the reset');

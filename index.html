@@ -135,6 +135,22 @@
                     <button id="exportPrayerTimetableCsv" type="button" class="border border-teal-500 text-teal-700 dark:text-teal-300 px-3 py-2 rounded-lg">Export CSV</button>
                     <button id="printPrayerTimetable" type="button" class="bg-teal-600 text-white px-3 py-2 rounded-lg">Print timetable</button>
                 </div>
+                <div class="timetable-controls border-t border-gray-100 dark:border-gray-700 pt-3 mt-3">
+                    <h4 class="font-semibold text-sm text-gray-700 dark:text-gray-200 mb-2">Calendar export</h4>
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <label class="text-xs text-gray-600 dark:text-gray-400" for="prayerIcsStart">From
+                            <input id="prayerIcsStart" type="date" class="mt-1 w-full p-2 rounded-lg border border-gray-200 dark:border-gray-600 dark:bg-gray-700 dark:text-white">
+                        </label>
+                        <label class="text-xs text-gray-600 dark:text-gray-400" for="prayerIcsEnd">To
+                            <input id="prayerIcsEnd" type="date" class="mt-1 w-full p-2 rounded-lg border border-gray-200 dark:border-gray-600 dark:bg-gray-700 dark:text-white">
+                        </label>
+                        <button id="exportPrayerTimesIcs" type="button" class="self-end bg-teal-600 text-white px-3 py-2 rounded-lg">Export ICS</button>
+                    </div>
+                </div>
+                <div class="timetable-controls border-t border-gray-100 dark:border-gray-700 pt-3 mt-3">
+                    <button id="comparePrayerMethods" type="button" class="border border-teal-500 text-teal-700 dark:text-teal-300 px-3 py-2 rounded-lg">Compare calculation methods</button>
+                    <div id="prayerMethodComparisonTable" class="hidden overflow-x-auto mt-3" aria-live="polite"></div>
+                </div>
                 <p id="prayerTimetableActionStatus" class="text-xs text-gray-500 dark:text-gray-400 mb-3" role="status" aria-live="polite"></p>
                 <p id="prayerTimetableLocation" class="text-xs text-gray-500 dark:text-gray-400 mb-3"></p>
                 <div id="prayerTimetableTable" class="overflow-x-auto" tabindex="0" aria-label="Monthly prayer timetable table"></div>
@@ -289,6 +305,27 @@
                         </select>
                         <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">Choose the adjustment used for high-latitude locations. Compare like-for-like settings and follow a trusted local timetable.</p>
                     </div>
+                    <fieldset class="pt-2 border-t border-gray-100 dark:border-gray-700">
+                        <legend class="text-sm font-semibold text-gray-700 dark:text-gray-200 mb-2">Per-prayer minute adjustments</legend>
+                        <p class="text-xs text-gray-500 dark:text-gray-400 mb-2">Apply a local timetable adjustment from -30 to +30 minutes. All values default to 0.</p>
+                        <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                            <label class="text-xs text-gray-600 dark:text-gray-400" for="prayerOffset-fajr">Fajr (min)
+                                <input id="prayerOffset-fajr" data-prayer-minute-adjustment="fajr" type="number" min="-30" max="30" step="1" value="0" class="mt-1 w-full p-2 rounded-lg border border-gray-200 dark:border-gray-600 dark:bg-gray-700 dark:text-white">
+                            </label>
+                            <label class="text-xs text-gray-600 dark:text-gray-400" for="prayerOffset-dhuhr">Dhuhr (min)
+                                <input id="prayerOffset-dhuhr" data-prayer-minute-adjustment="dhuhr" type="number" min="-30" max="30" step="1" value="0" class="mt-1 w-full p-2 rounded-lg border border-gray-200 dark:border-gray-600 dark:bg-gray-700 dark:text-white">
+                            </label>
+                            <label class="text-xs text-gray-600 dark:text-gray-400" for="prayerOffset-asr">Asr (min)
+                                <input id="prayerOffset-asr" data-prayer-minute-adjustment="asr" type="number" min="-30" max="30" step="1" value="0" class="mt-1 w-full p-2 rounded-lg border border-gray-200 dark:border-gray-600 dark:bg-gray-700 dark:text-white">
+                            </label>
+                            <label class="text-xs text-gray-600 dark:text-gray-400" for="prayerOffset-maghrib">Maghrib (min)
+                                <input id="prayerOffset-maghrib" data-prayer-minute-adjustment="maghrib" type="number" min="-30" max="30" step="1" value="0" class="mt-1 w-full p-2 rounded-lg border border-gray-200 dark:border-gray-600 dark:bg-gray-700 dark:text-white">
+                            </label>
+                            <label class="text-xs text-gray-600 dark:text-gray-400" for="prayerOffset-isha">Isha (min)
+                                <input id="prayerOffset-isha" data-prayer-minute-adjustment="isha" type="number" min="-30" max="30" step="1" value="0" class="mt-1 w-full p-2 rounded-lg border border-gray-200 dark:border-gray-600 dark:bg-gray-700 dark:text-white">
+                            </label>
+                        </div>
+                    </fieldset>
                     <div class="flex items-center justify-between">
                         <span class="text-sm text-gray-600 dark:text-gray-400">Browser notifications</span>
                         <label class="relative inline-flex items-center cursor-pointer">
@@ -318,6 +355,22 @@
                             </div>
                         </fieldset>
                     </div>
+                    <fieldset class="pt-2 border-t border-gray-100 dark:border-gray-700">
+                        <legend class="text-sm font-semibold text-gray-700 dark:text-gray-200 mb-2">Quiet hours</legend>
+                        <label class="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400 mb-2">
+                            <input id="quietHoursEnabled" type="checkbox">
+                            Suppress optional reminders during quiet hours
+                        </label>
+                        <div class="grid grid-cols-2 gap-3">
+                            <label class="text-xs text-gray-600 dark:text-gray-400" for="quietHoursStart">Start
+                                <input id="quietHoursStart" type="time" value="22:00" class="mt-1 w-full p-2 rounded-lg border border-gray-200 dark:border-gray-600 dark:bg-gray-700 dark:text-white">
+                            </label>
+                            <label class="text-xs text-gray-600 dark:text-gray-400" for="quietHoursEnd">End
+                                <input id="quietHoursEnd" type="time" value="06:00" class="mt-1 w-full p-2 rounded-lg border border-gray-200 dark:border-gray-600 dark:bg-gray-700 dark:text-white">
+                            </label>
+                        </div>
+                        <p class="text-xs text-gray-500 dark:text-gray-400 mt-2">Uses the selected prayer-location timezone. Equal start and end times suppress no reminders.</p>
+                    </fieldset>
                     <div class="flex items-center justify-between">
                         <span class="text-sm text-gray-600 dark:text-gray-400">24-Hour Format</span>
                         <label class="relative inline-flex items-center cursor-pointer">
@@ -355,6 +408,24 @@
                     <div class="pt-3 border-t border-gray-100 dark:border-gray-700">
                         <h4 class="font-semibold text-sm text-gray-700 dark:text-gray-200 mb-2">Local settings backup</h4>
                         <p class="text-xs text-gray-500 dark:text-gray-400 mb-3">Export a versioned JSON backup or import one from this device. Browser permission grants and the Tasbih count are excluded.</p>
+                        <fieldset class="mb-3">
+                            <legend class="text-xs text-gray-600 dark:text-gray-400 mb-2">Categories to include in the export</legend>
+                            <div class="grid grid-cols-2 gap-2 text-xs text-gray-600 dark:text-gray-400">
+                                <label><input type="checkbox" data-backup-category value="locationCalculation" checked> Location &amp; calculation</label>
+                                <label><input type="checkbox" data-backup-category value="appearance" checked> Appearance</label>
+                                <label><input type="checkbox" data-backup-category value="tasbih" checked> Tasbih</label>
+                                <label><input type="checkbox" data-backup-category value="reminders" checked> Reminders</label>
+                            </div>
+                        </fieldset>
+                        <fieldset class="mb-3">
+                            <legend class="text-xs text-gray-600 dark:text-gray-400 mb-2">Categories to apply when importing</legend>
+                            <div class="grid grid-cols-2 gap-2 text-xs text-gray-600 dark:text-gray-400">
+                                <label><input type="checkbox" data-restore-category value="locationCalculation" checked> Location &amp; calculation</label>
+                                <label><input type="checkbox" data-restore-category value="appearance" checked> Appearance</label>
+                                <label><input type="checkbox" data-restore-category value="tasbih" checked> Tasbih</label>
+                                <label><input type="checkbox" data-restore-category value="reminders" checked> Reminders</label>
+                            </div>
+                        </fieldset>
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                             <button id="exportSettingsButton" type="button" class="w-full border border-teal-500 text-teal-700 dark:text-teal-300 py-3 rounded-lg">Export settings</button>
                             <label class="w-full border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 py-3 rounded-lg text-center cursor-pointer">
