@@ -11,7 +11,9 @@ const userSettings = {
     locationName: 'Makkah, Saudi Arabia',
     timeZone: 'Asia/Riyadh',
     reminderLeadMinutes: 5,
-    reminderPrayers: { fajr: true, dhuhr: true, asr: true, maghrib: true, isha: true }
+    reminderPrayers: { fajr: true, dhuhr: true, asr: true, maghrib: true, isha: true },
+    perPrayerMinuteAdjustments: { fajr: 0, dhuhr: 0, asr: 0, maghrib: 0, isha: 0 },
+    quietHours: { enabled: false, start: '22:00', end: '06:00' }
 };
 
 let prayerTimesCalc = new PrayTimes('MWL');
@@ -229,17 +231,70 @@ function addDaysInTimeZone(date, days, timeZone = userSettings.timeZone || getBr
     return zonedTimeToDate(shifted.getUTCFullYear(), shifted.getUTCMonth() + 1, shifted.getUTCDate(), 12, 0, timeZone);
 }
 
+function getPrayerMinuteAdjustment(key) {
+    const value = userSettings.perPrayerMinuteAdjustments?.[key];
+    return Number.isInteger(value) && value >= -30 && value <= 30 ? value : 0;
+}
+
+function formatAdjustedPrayerTime(time, offset) {
+    const [hour, minute] = parseTime(time);
+    const total = ((hour * 60 + minute + offset) % 1440 + 1440) % 1440;
+    const adjustedHour = Math.floor(total / 60);
+    const adjustedMinute = total % 60;
+    const minuteText = String(adjustedMinute).padStart(2, '0');
+    if (userSettings.timeFormat === '12h') {
+        const displayHour = adjustedHour % 12 || 12;
+        return `${displayHour}:${minuteText} ${adjustedHour < 12 ? 'AM' : 'PM'}`;
+    }
+    return `${String(adjustedHour).padStart(2, '0')}:${minuteText}`;
+}
+
+function getPrayerTargetDate(key, date, adjustedTime) {
+    const [hour, minute] = parseTime(adjustedTime);
+    const adjustedMinutes = hour * 60 + minute;
+    const offset = getPrayerMinuteAdjustment(key);
+    let baseMinutes = adjustedMinutes - offset;
+    while (baseMinutes < 0) baseMinutes += 1440;
+    while (baseMinutes >= 1440) baseMinutes -= 1440;
+    const dayShift = Math.floor((baseMinutes + offset) / 1440);
+    const localDate = addDaysInTimeZone(date, dayShift, userSettings.timeZone);
+    const parts = getTimeZoneDateParts(localDate, userSettings.timeZone);
+    return zonedTimeToDate(parts.year, parts.month, parts.day, hour, minute, userSettings.timeZone);
+}
+
+function normalizePrayerMinuteAdjustments(value) {
+    const source = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+    return Object.fromEntries(['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'].map(key => {
+        const minutes = source[key];
+        return [key, Number.isInteger(minutes) && minutes >= -30 && minutes <= 30 ? minutes : 0];
+    }));
+}
+
+function normalizeQuietHours(value) {
+    const source = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+    const validTime = time => typeof time === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time);
+    return {
+        enabled: source.enabled === true,
+        start: validTime(source.start) ? source.start : '22:00',
+        end: validTime(source.end) ? source.end : '06:00'
+    };
+}
+
 function getPrayerTimesForDate(date) {
     const timeZone = userSettings.timeZone || getBrowserTimeZone();
     const parts = getTimeZoneDateParts(date, timeZone);
     const timezoneOffset = getTimeZoneOffsetHours(timeZone, date);
-    return prayerTimesCalc.getTimes(
+    const times = prayerTimesCalc.getTimes(
         [parts.year, parts.month, parts.day],
         [userSettings.location.lat, userSettings.location.lng],
         timezoneOffset,
         0,
         userSettings.timeFormat
     );
+    for (const key of ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha']) {
+        times[key] = formatAdjustedPrayerTime(times[key], getPrayerMinuteAdjustment(key));
+    }
+    return times;
 }
 
 function calculatePrayerTimes() {
@@ -269,8 +324,7 @@ function renderPrayerTimes() {
 
     Object.entries(currentPrayerTimes).forEach(([key, time]) => {
         const info = prayerNames[key];
-        const [hour, minute] = parseTime(time);
-        const prayerDate = zonedTimeToDate(parts.year, parts.month, parts.day, hour, minute, timeZone);
+        const prayerDate = getPrayerTargetDate(key, now, time);
         const difference = prayerDate.getTime() - now.getTime();
         const isActive = Math.abs(difference) < 30 * 60 * 1000;
         const isPast = difference < -30 * 60 * 1000;
@@ -314,17 +368,15 @@ function parseTime(timeStr) {
 function getNextPrayerTarget(now = new Date(), todays = currentPrayerTimes, tomorrows = null) {
     const timeZone = userSettings.timeZone || getBrowserTimeZone();
     const today = getTimeZoneDateParts(now, timeZone);
-    const candidates = Object.entries(todays || {}).map(([name, time]) => {
-        const [hour, minute] = parseTime(time);
-        return { name, time, target: zonedTimeToDate(today.year, today.month, today.day, hour, minute, timeZone) };
-    }).filter(item => item.target > now).sort((a, b) => a.target - b.target);
+    const candidates = Object.entries(todays || {}).map(([name, time]) => ({
+        name, time, target: getPrayerTargetDate(name, now, time)
+    })).filter(item => item.target > now).sort((a, b) => a.target - b.target);
     if (candidates.length) return candidates[0];
     const tomorrowDate = addDaysInTimeZone(now, 1, timeZone);
     const tomorrowParts = getTimeZoneDateParts(tomorrowDate, timeZone);
     const tomorrowTimes = tomorrows || getPrayerTimesForDate(tomorrowDate);
     if (!tomorrowTimes || !tomorrowTimes.fajr) return null;
-    const [hour, minute] = parseTime(tomorrowTimes.fajr);
-    return { name: 'fajr', time: tomorrowTimes.fajr, target: zonedTimeToDate(tomorrowParts.year, tomorrowParts.month, tomorrowParts.day, hour, minute, timeZone) };
+    return { name: 'fajr', time: tomorrowTimes.fajr, target: getPrayerTargetDate('fajr', tomorrowDate, tomorrowTimes.fajr) };
 }
 
 function updateNextPrayer() {
@@ -782,7 +834,7 @@ function setSettingsMessage(message, error = false) {
 }
 
 function resetSettings() {
-    if (!window.confirm('Reset DeenTime settings stored on this device? This restores the default location, calculation method, madhab, high-latitude adjustment, time format, theme, reminder lead time and selected prayer reminders, Tasbih target and dhikr, turns notifications off, and clears your Tasbih count.')) return;
+    if (!window.confirm('Reset DeenTime settings stored on this device? This restores the default location, calculation method, madhab, high-latitude adjustment, per-prayer minute adjustments, quiet-hours settings, time format, theme, reminder lead time and selected prayer reminders, Tasbih target and dhikr, turns notifications off, and clears your Tasbih count.')) return;
     pendingLocationRequest = null;
     safeStorageRemove(SETTINGS_STORAGE_KEY);
     safeStorageRemove(LEGACY_SETTINGS_STORAGE_KEY);
@@ -825,7 +877,7 @@ function parseTasbihTarget(value) {
 }
 
 function getDefaultSettings() {
-    return { location: { lat: 21.4225, lng: 39.8262 }, calcMethod: 'MWL', madhab: 'Standard', highLats: '', notifications: false, timeFormat: '24h', theme: 'auto', tasbihTarget: 33, currentDhikr: 'SubhanAllah', locationName: 'Makkah, Saudi Arabia', timeZone: 'Asia/Riyadh', reminderLeadMinutes: 5, reminderPrayers: { fajr: true, dhuhr: true, asr: true, maghrib: true, isha: true } };
+    return { location: { lat: 21.4225, lng: 39.8262 }, calcMethod: 'MWL', madhab: 'Standard', highLats: '', notifications: false, timeFormat: '24h', theme: 'auto', tasbihTarget: 33, currentDhikr: 'SubhanAllah', locationName: 'Makkah, Saudi Arabia', timeZone: 'Asia/Riyadh', reminderLeadMinutes: 5, perPrayerMinuteAdjustments: { fajr: 0, dhuhr: 0, asr: 0, maghrib: 0, isha: 0 }, quietHours: { enabled: false, start: '22:00', end: '06:00' }, reminderPrayers: { fajr: true, dhuhr: true, asr: true, maghrib: true, isha: true } };
 }
 
 function safeStorageGet(key) { try { return window.localStorage.getItem(key); } catch (error) { return null; } }
@@ -851,6 +903,8 @@ function normalizeSettings(saved) {
         locationName: typeof source.locationName === 'string' && source.locationName.trim() ? source.locationName : defaults.locationName,
         timeZone: isValidTimeZone(source.timeZone) ? source.timeZone : defaults.timeZone,
         reminderLeadMinutes: [0, 5, 10].includes(Number(source.reminderLeadMinutes)) ? Number(source.reminderLeadMinutes) : defaults.reminderLeadMinutes,
+        perPrayerMinuteAdjustments: normalizePrayerMinuteAdjustments(source.perPrayerMinuteAdjustments),
+        quietHours: normalizeQuietHours(source.quietHours),
         reminderPrayers: {
             fajr: typeof source.reminderPrayers?.fajr === 'boolean' ? source.reminderPrayers.fajr : defaults.reminderPrayers.fajr,
             dhuhr: typeof source.reminderPrayers?.dhuhr === 'boolean' ? source.reminderPrayers.dhuhr : defaults.reminderPrayers.dhuhr,

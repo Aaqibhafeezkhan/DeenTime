@@ -9,9 +9,7 @@ function phase4PrayerTimesForDate(date) {
 
 function phase4PrayerDate(key, date) {
     const times = phase4PrayerTimesForDate(date);
-    const [hours, minutes] = parseTime(times[key]);
-    const parts = getTimeZoneDateParts(date);
-    return zonedTimeToDate(parts.year, parts.month, parts.day, hours, minutes, userSettings.timeZone);
+    return getPrayerTargetDate(key, date, times[key]);
 }
 
 function phase4FindNextPrayer(now) {
