@@ -40,6 +40,7 @@ const prayerNames = {
 
 function initApp() {
     loadSettings();
+    initConnectionStatus();
     initServiceWorker();
     setupEventListeners();
     initTheme();
@@ -865,12 +866,54 @@ function resetSettings() {
     setSettingsMessage('Local DeenTime settings were reset.');
 }
 
+function setAppStatus(id, message) {
+    const element = document.getElementById(id);
+    // Setting the same text again could make a screen reader repeat it.
+    if (element && element.textContent !== message) element.textContent = message;
+}
+
+function updateConnectionStatus() {
+    if (typeof navigator.onLine !== 'boolean') setAppStatus('connectionStatus', 'Connection: this browser does not report it.');
+    else if (navigator.onLine) setAppStatus('connectionStatus', 'Connection: online.');
+    else setAppStatus('connectionStatus', 'Connection: offline.');
+}
+
+function initConnectionStatus() {
+    updateConnectionStatus();
+    window.addEventListener('online', updateConnectionStatus);
+    window.addEventListener('offline', updateConnectionStatus);
+}
+
+// 'deentime-v1.1.0' is version 1.1.0.
+function getSavedVersion(cacheVersion) {
+    const match = /^deentime-v(\d+(?:\.\d+)*)$/.exec(cacheVersion);
+    return match ? 'version ' + match[1] : 'a version';
+}
+
 function initServiceWorker() {
-    if (!('serviceWorker' in navigator)) return;
-    navigator.serviceWorker.addEventListener('message', event => {
-        if (event.data?.type === 'DEENTIME_SW_UPDATED') document.getElementById('updateNotice')?.classList.remove('hidden');
+    if (!('serviceWorker' in navigator)) {
+        setAppStatus('cacheStatus', 'Offline use: this browser cannot save DeenTime.');
+        return;
+    }
+    const worker = navigator.serviceWorker;
+    // Without a controller this page came from the network, so a worker that starts now is the first one, not an update.
+    let wasSaved = Boolean(worker.controller);
+    let isUpdated = false;
+    worker.addEventListener('message', event => {
+        const { type, version, saved } = event.data || {};
+        if (type === 'DEENTIME_SW_UPDATED') {
+            document.getElementById('updateNotice')?.classList.remove('hidden');
+            isUpdated = wasSaved;
+            setAppStatus('cacheStatus', isUpdated
+                ? 'Offline use: an update is saved. Reload to use it.'
+                : `Offline use: ${getSavedVersion(version)} is saved.`);
+            wasSaved = true;
+        } else if (type === 'DEENTIME_VERSION' && !isUpdated) {
+            setAppStatus('cacheStatus', saved ? `Offline use: ${getSavedVersion(version)} is saved.` : 'Offline use: some saved files are missing.');
+        }
     });
-    navigator.serviceWorker.register('./service-worker.js').then(registration => registration.update()).catch(() => {});
+    worker.register('./service-worker.js').then(registration => registration.update()).catch(() => {});
+    worker.ready?.then(registration => registration.active?.postMessage({ type: 'DEENTIME_GET_VERSION' })).catch(() => {});
 }
 
 const SETTINGS_STORAGE_KEY = 'deenTimeSettings';

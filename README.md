@@ -134,6 +134,8 @@ The service worker precaches the application shell and local icon assets. Naviga
 
 The service-worker cache is versioned using `CACHE_VERSION`. Updating the version during a release removes stale DeenTime caches and lets the application show a non-blocking update notice.
 
+**App status** in the settings shows whether the browser reports a connection, which version is saved for offline use, and whether a newer one is waiting for a reload. The page asks the service worker for this; nothing is sent to a server. A browser can report a connection when the network has no internet access.
+
 ## Deployment and release
 
 DeenTime is a static site hosted on GitHub Pages. The **Deploy to GitHub Pages** workflow runs automatically when changes are merged into `main`. It publishes the repository's static files directly, without an npm install, build, or test step. No deployment secrets are required.

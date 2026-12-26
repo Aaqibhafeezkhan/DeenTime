@@ -55,6 +55,7 @@ Verify:
 - service-worker shell fallback works after a successful online load
 - block the Tailwind and Font Awesome CDNs or reload offline after a cached shell: verify that local fallback styles preserve readable prayer information and usable buttons, tabs, settings and the fixed Qibla direction
 - core app works after the network is disabled
+- **App status** in the settings changes between online and offline with the network, names the saved version, and says when a newer version is available
 - notification permission remains optional
 
 ## Release verification
