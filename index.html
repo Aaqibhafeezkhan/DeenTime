@@ -201,12 +201,18 @@
                 </h3>
                 <div class="text-center">
                     <div id="tasbihCount" class="text-6xl font-bold text-teal-600 mb-2">0</div>
-                    <div class="flex items-center justify-center gap-2 mb-6">
+                    <div class="flex items-center justify-center gap-2 mb-3">
                         <span class="text-sm text-gray-500">Target:</span>
                         <button type="button" onclick="setTasbihTarget(33)" class="tasbih-target px-3 py-1 rounded-full bg-teal-100 dark:bg-teal-900 text-teal-700 dark:text-teal-300 text-sm font-medium active">33</button>
                         <button type="button" onclick="setTasbihTarget(99)" class="tasbih-target px-3 py-1 rounded-full bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-400 text-sm font-medium">99</button>
                         <button type="button" onclick="setTasbihTarget(100)" class="tasbih-target px-3 py-1 rounded-full bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-400 text-sm font-medium">100</button>
                     </div>
+                    <form id="tasbihTargetForm" novalidate class="flex items-center justify-center gap-2">
+                        <label for="tasbihCustomTarget" class="text-sm text-gray-500">Custom:</label>
+                        <input id="tasbihCustomTarget" type="number" inputmode="numeric" step="1" min="1" max="10000" autocomplete="off" aria-describedby="tasbihTargetMessage" class="w-24 px-3 py-1 rounded-lg border border-gray-200 dark:border-gray-600 dark:bg-gray-700 dark:text-white text-sm">
+                        <button type="submit" class="px-3 py-1 rounded-full bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-400 text-sm font-medium">Set</button>
+                    </form>
+                    <p id="tasbihTargetMessage" class="mt-2 mb-6 text-xs text-red-600 dark:text-red-400" role="status" aria-live="polite"></p>
                     <div class="flex gap-3 justify-center">
                         <button type="button" onclick="incrementTasbih()" aria-label="Increment Tasbih count" class="w-24 h-24 rounded-full bg-gradient-to-br from-teal-500 to-emerald-500 text-white text-2xl shadow-lg active:scale-95 transition flex items-center justify-center">
                             <i class="fas fa-plus"></i>

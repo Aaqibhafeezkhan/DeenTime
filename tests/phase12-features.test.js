@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const { parseTasbihTarget } = require('./support/script-core.js');
 const source = fs.readFileSync(path.join(__dirname, '..', 'phase8-features.js'), 'utf8');
 const timers = [];
 const NativeDate = Date;
@@ -24,6 +25,7 @@ const context = {
         tasbihTarget: 99, currentDhikr: 'Alhamdulillah', reminderLeadMinutes: 0,
         reminderPrayers: { fajr: true, dhuhr: true, asr: false, maghrib: true, isha: false }
     },
+    prayerTimesCalc: { setMethod() {}, adjust() {} },
     CALCULATION_METHODS: ['MWL', 'ISNA'], MADHABS: ['Standard', 'Hanafi'],
     TIME_FORMATS: ['12h', '24h'], THEMES: ['auto', 'light', 'dark'],
     SETTINGS_STORAGE_KEY: 'deenTimeSettings', tasbihCount: 12,
@@ -52,10 +54,22 @@ const context = {
     },
     parseTime(value) { return value.split(':').map(Number); },
     formatCoordinates(location) { return `Lat ${location.lat.toFixed(4)}, Lng ${location.lng.toFixed(4)}`; },
-    syncSettingsControls() {}, initTheme() {}, updateLocationDisplay() {}, calculatePrayerTimes() {}, phase7ApplyTasbihState() {}
+    syncSettingsControls() {}, initTheme() {}, updateLocationDisplay() {}, calculatePrayerTimes() {},
+    parseTasbihTarget, phase7ApplyTasbihState() {}, phase7WriteTasbihState() {}
 };
 vm.createContext(context);
 vm.runInContext(source, context);
+
+for (const tasbihTarget of [33, 99, 100, 7, 10000]) {
+    const settings = context.phase8ValidateSettingsBackup({ schema: 'deentime.settings.backup', version: 1, settings: { tasbihTarget } });
+    assert.equal(settings.tasbihTarget, tasbihTarget, `a backup with the target ${tasbihTarget} should import`);
+}
+const stored = [];
+context.phase7WriteTasbihState = state => stored.push({ ...state });
+assert.equal(context.phase8ApplySettingsBackup({ ...context.userSettings, tasbihTarget: 250 }), true);
+assert.deepEqual(stored, [{ count: 12, target: 250, dhikr: 'Alhamdulillah' }], 'the imported target should survive a reload');
+assert.equal(context.phase8CreateSettingsBackup().settings.tasbihTarget, 250, 'a custom target should be exported');
+context.userSettings.tasbihTarget = 99;
 
 const backup = context.phase8CreateSettingsBackup();
 assert.equal(backup.schema, 'deentime.settings.backup');
@@ -81,6 +95,11 @@ for (const invalid of [
     {schema:'deentime.settings.backup',version:1,settings:{timeZone:'Mars/Phobos'}},
     {schema:'deentime.settings.backup',version:1,settings:{notifications:true}},
     {schema:'deentime.settings.backup',version:1,settings:{reminderLeadMinutes:15}},
+    {schema:'deentime.settings.backup',version:1,settings:{tasbihTarget:0}},
+    {schema:'deentime.settings.backup',version:1,settings:{tasbihTarget:10001}},
+    {schema:'deentime.settings.backup',version:1,settings:{tasbihTarget:2.5}},
+    {schema:'deentime.settings.backup',version:1,settings:{tasbihTarget:'33'}},
+    {schema:'deentime.settings.backup',version:1,settings:{tasbihTarget:null}},
     {schema:'deentime.settings.backup',version:1,settings:{reminderPrayers:{fajr:'yes'}}}
 ]) assert.throws(() => context.phase8ValidateSettingsBackup(invalid));
 
