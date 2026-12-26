@@ -89,7 +89,7 @@ function phase8ValidateSettingsBackup(payload) {
         next.currentDhikr = source.currentDhikr;
     }
     if (Object.hasOwn(source, 'reminderLeadMinutes')) {
-        if (![0, 5, 10].includes(source.reminderLeadMinutes)) throw new Error('The backup contains an unsupported reminder lead time.');
+        if (!REMINDER_LEAD_MINUTES.includes(source.reminderLeadMinutes)) throw new Error('The backup contains an unsupported reminder lead time.');
         next.reminderLeadMinutes = source.reminderLeadMinutes;
     }
     if (Object.hasOwn(source, 'reminderPrayers')) {
@@ -218,7 +218,7 @@ async function phase8ImportSettingsFile(event) {
 }
 
 function phase8NormalizeReminderSettings() {
-    if (![0, 5, 10].includes(userSettings.reminderLeadMinutes)) userSettings.reminderLeadMinutes = 5;
+    if (!REMINDER_LEAD_MINUTES.includes(userSettings.reminderLeadMinutes)) userSettings.reminderLeadMinutes = 5;
     const selected = userSettings.reminderPrayers && typeof userSettings.reminderPrayers === 'object' ? userSettings.reminderPrayers : {};
     userSettings.reminderPrayers = Object.fromEntries(phase8PrayerOrder.map(key => [key, typeof selected[key] === 'boolean' ? selected[key] : true]));
 }

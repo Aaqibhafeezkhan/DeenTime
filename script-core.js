@@ -801,6 +801,7 @@ const CALCULATION_METHODS = ['MWL', 'ISNA', 'Egypt', 'Makkah', 'Karachi', 'Tehra
 const MADHABS = ['Standard', 'Hanafi'];
 const TIME_FORMATS = ['12h', '24h'];
 const THEMES = ['auto', 'light', 'dark'];
+const REMINDER_LEAD_MINUTES = [0, 5, 10, 15, 30, 60];
 const TASBIH_TARGET_MAX = 10000;
 
 // The target as a whole number from 1 to TASBIH_TARGET_MAX, or null for anything else.
@@ -834,7 +835,7 @@ function normalizeSettings(saved) {
         currentDhikr: typeof source.currentDhikr === 'string' && source.currentDhikr.trim() ? source.currentDhikr : defaults.currentDhikr,
         locationName: typeof source.locationName === 'string' && source.locationName.trim() ? source.locationName : defaults.locationName,
         timeZone: isValidTimeZone(source.timeZone) ? source.timeZone : defaults.timeZone,
-        reminderLeadMinutes: [0, 5, 10].includes(Number(source.reminderLeadMinutes)) ? Number(source.reminderLeadMinutes) : defaults.reminderLeadMinutes,
+        reminderLeadMinutes: REMINDER_LEAD_MINUTES.includes(Number(source.reminderLeadMinutes)) ? Number(source.reminderLeadMinutes) : defaults.reminderLeadMinutes,
         reminderPrayers: {
             fajr: typeof source.reminderPrayers?.fajr === 'boolean' ? source.reminderPrayers.fajr : defaults.reminderPrayers.fajr,
             dhuhr: typeof source.reminderPrayers?.dhuhr === 'boolean' ? source.reminderPrayers.dhuhr : defaults.reminderPrayers.dhuhr,

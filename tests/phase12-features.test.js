@@ -2,7 +2,9 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const { parseTasbihTarget } = require('./support/script-core.js');
+const scriptCore = require('./support/script-core.js');
+const { normalizeSettings, parseTasbihTarget } = scriptCore;
+const REMINDER_LEAD_MINUTES = [...vm.runInContext('REMINDER_LEAD_MINUTES', scriptCore)];
 const source = fs.readFileSync(path.join(__dirname, '..', 'phase8-features.js'), 'utf8');
 const timers = [];
 const NativeDate = Date;
@@ -36,7 +38,7 @@ const context = {
     },
     prayerTimesCalc: { setMethod() {}, adjust() {} },
     CALCULATION_METHODS: ['MWL', 'ISNA'], MADHABS: ['Standard', 'Hanafi'],
-    TIME_FORMATS: ['12h', '24h'], THEMES: ['auto', 'light', 'dark'],
+    TIME_FORMATS: ['12h', '24h'], THEMES: ['auto', 'light', 'dark'], REMINDER_LEAD_MINUTES,
     SETTINGS_STORAGE_KEY: 'deenTimeSettings', tasbihCount: 12,
     isValidTimeZone(zone) { try { new Intl.DateTimeFormat('en-US', { timeZone: zone }); return true; } catch { return false; } },
     safeStorageSet(key, value) { if (failSettingsWrite) return false; try { windowObject.localStorage.setItem(key, value); return true; } catch (error) { return false; } }, saveSettings() {}, updateNotificationStatus() {},
@@ -136,7 +138,11 @@ for (const invalid of [
     {schema:'deentime.settings.backup',version:1,settings:{location:{lat:91,lng:0}}},
     {schema:'deentime.settings.backup',version:1,settings:{timeZone:'Mars/Phobos'}},
     {schema:'deentime.settings.backup',version:1,settings:{notifications:true}},
-    {schema:'deentime.settings.backup',version:1,settings:{reminderLeadMinutes:15}},
+    {schema:'deentime.settings.backup',version:1,settings:{reminderLeadMinutes:20}},
+    {schema:'deentime.settings.backup',version:1,settings:{reminderLeadMinutes:-5}},
+    {schema:'deentime.settings.backup',version:1,settings:{reminderLeadMinutes:61}},
+    {schema:'deentime.settings.backup',version:1,settings:{reminderLeadMinutes:'15'}},
+    {schema:'deentime.settings.backup',version:1,settings:{reminderLeadMinutes:null}},
     {schema:'deentime.settings.backup',version:1,settings:{tasbihTarget:0}},
     {schema:'deentime.settings.backup',version:1,settings:{tasbihTarget:10001}},
     {schema:'deentime.settings.backup',version:1,settings:{tasbihTarget:2.5}},
@@ -207,6 +213,53 @@ runTimerAt(leadStale, leadStale.dueAt + leadMilliseconds + FIRST_MILLISECOND_AFT
 assert.equal(notificationsShown, shownBeforeLead + 1, 'lead reminder callback after the prayer must not notify');
 assert.ok(timers.filter(timer => !timer.cleared).length > 0, 'lead stale callback must reschedule later reminders');
 context.userSettings.reminderLeadMinutes = 0;
+
+// Every supported lead time is offered in the settings, loads, imports, and schedules reminders at prayer time minus the lead.
+const leadSelect = /<select id="reminderLeadTime"[\s\S]*?<\/select>/u.exec(fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8'))[0];
+assert.deepEqual(REMINDER_LEAD_MINUTES, [0, 5, 10, 15, 30, 60]);
+assert.deepEqual([...leadSelect.matchAll(/<option value="(\d+)">/gu)].map(match => Number(match[1])), REMINDER_LEAD_MINUTES, 'the settings must offer exactly the supported lead times');
+assert.equal(normalizeSettings(null).reminderLeadMinutes, 5, 'the default lead time must stay at 5 minutes');
+for (const unsupported of [20, -5, 61, 7.5, 'soon']) {
+    assert.equal(normalizeSettings({ reminderLeadMinutes: unsupported }).reminderLeadMinutes, 5, `the stored lead time ${unsupported} must fall back to the default`);
+}
+{
+    const clockBefore = clockNow;
+    const documentBefore = context.document;
+    const notificationBefore = context.Notification;
+    const bodies = [];
+    const leadControl = { value: '', addEventListener(type, listener) { this[type] = listener; } };
+    const pending = () => [...vm.runInContext('phase8ReminderTimers', context)];
+    clockNow = NativeDate.parse('2026-12-16T00:00:00Z');
+    context.Notification = Object.assign(function Notification(title, options) { bodies.push(options.body); }, { permission: 'granted' });
+    context.document = { ...documentBefore, getElementById(id) { return id === 'reminderLeadTime' ? leadControl : null; } };
+    context.phase8ScheduleReminders();
+    const prayerInstants = pending().map(timer => timer.dueAt);
+    assert.equal(prayerInstants.length, 8);
+    context.userSettings.reminderLeadMinutes = 60;
+    context.phase8Init();
+    assert.equal(context.userSettings.reminderLeadMinutes, 60, 'a loaded lead time must be kept when the app starts');
+    assert.equal(leadControl.value, '60', 'the settings must show the loaded lead time');
+
+    for (const lead of [...REMINDER_LEAD_MINUTES].reverse()) {
+        assert.equal(normalizeSettings({ reminderLeadMinutes: lead }).reminderLeadMinutes, lead, `a stored lead time of ${lead} minutes should load`);
+        assert.equal(context.phase8ValidateSettingsBackup({ schema: 'deentime.settings.backup', version: 1, settings: { reminderLeadMinutes: lead } }).reminderLeadMinutes, lead, `a backup with a lead time of ${lead} minutes should import`);
+
+        context.phase8ScheduleReminders();
+        const previous = pending();
+        leadControl.change({ target: { value: String(lead) } });
+        assert.equal(context.userSettings.reminderLeadMinutes, lead);
+        assert.ok(previous.every(timer => timer.cleared), `changing the lead time to ${lead} minutes must cancel the pending reminders`);
+        const reminders = pending().filter(timer => prayerInstants.includes(timer.dueAt + lead * 60000));
+        assert.equal(reminders.length, prayerInstants.length, `every reminder must be scheduled ${lead} minutes before its prayer`);
+
+        runTimerAt(reminders[0], reminders[0].dueAt);
+        assert.equal(bodies.pop(), lead ? 'Your Dhuhr prayer time is approaching.' : 'It is time for Dhuhr prayer.');
+    }
+    clockNow = clockBefore;
+    context.document = documentBefore;
+    context.Notification = notificationBefore;
+    context.phase8ScheduleReminders();
+}
 
 context.userSettings.notifications = true;
 context.phase8ScheduleMidnightRefresh();
