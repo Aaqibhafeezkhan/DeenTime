@@ -1,6 +1,7 @@
 const phase8PrayerOrder = ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'];
 const phase8BackupSchema = 'deentime.settings.backup';
 let phase8TimetableOffset = 0;
+let phase8TimetableSelection = null;
 let phase8Ready = false;
 let phase8ReminderTimers = [];
 let phase8MidnightTimer = null;
@@ -242,18 +243,143 @@ function phase8DaysInMonth(year, monthIndex) {
     return new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate();
 }
 
+function phase8GetTimetableAnchor() {
+    if (phase8TimetableSelection) {
+        return new Date(Date.UTC(phase8TimetableSelection.year, phase8TimetableSelection.month, 1, 12));
+    }
+    const nowParts = getTimeZoneDateParts(new Date(), userSettings.timeZone);
+    return new Date(Date.UTC(nowParts.year, nowParts.month - 1 + phase8TimetableOffset, 1, 12));
+}
+
+function phase8SelectTimetableMonth(year, monthIndex) {
+    if (!Number.isInteger(year) || year < 1000 || year > 9999
+        || !Number.isInteger(monthIndex) || monthIndex < 0 || monthIndex > 11) return false;
+    phase8TimetableSelection = { year, month: monthIndex };
+    const input = document.getElementById('prayerTimetableMonth');
+    if (input) input.value = String(year).padStart(4, '0') + '-' + String(monthIndex + 1).padStart(2, '0');
+    phase8RenderTimetable();
+    return true;
+}
+
+function phase8ShiftTimetableMonth(offset) {
+    if (!Number.isInteger(offset)) return false;
+    const current = phase8GetTimetableAnchor();
+    const next = new Date(Date.UTC(current.getUTCFullYear(), current.getUTCMonth() + offset, 1, 12));
+    return phase8SelectTimetableMonth(next.getUTCFullYear(), next.getUTCMonth());
+}
+
+function phase8GetTimetableRows(year, monthIndex) {
+    const rows = [];
+    for (let day = 1; day <= phase8DaysInMonth(year, monthIndex); day++) {
+        const localNoon = zonedTimeToDate(year, monthIndex + 1, day, 12, 0, userSettings.timeZone);
+        const times = getPrayerTimesForDate(localNoon);
+        rows.push({
+            date: new Intl.DateTimeFormat('en-US', {
+                timeZone: userSettings.timeZone,
+                weekday: 'short',
+                month: 'short',
+                day: 'numeric'
+            }).format(localNoon),
+            times
+        });
+    }
+    return rows;
+}
+
+function phase8CsvCell(value) {
+    const text = String(value ?? '');
+    return /[",\r\n]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
+}
+
+function phase8BuildTimetableCsv(year, monthIndex) {
+    const rows = phase8GetTimetableRows(year, monthIndex);
+    const header = ['Date', 'Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'];
+    const lines = [header].concat(rows.map(row => [
+        row.date,
+        ...phase8PrayerOrder.map(key => row.times[key])
+    ]));
+    return lines.map(line => line.map(phase8CsvCell).join(',')).join('\r\n') + '\r\n';
+}
+
+function phase8SetTimetableStatus(message, error = false) {
+    const status = document.getElementById('prayerTimetableActionStatus');
+    if (!status) return;
+    status.textContent = message;
+    status.className = error
+        ? 'mt-2 text-xs text-red-600 dark:text-red-400'
+        : 'mt-2 text-xs text-teal-600 dark:text-teal-400';
+}
+
+function phase8ExportTimetableCsv() {
+    const anchor = phase8GetTimetableAnchor();
+    const year = anchor.getUTCFullYear();
+    const monthIndex = anchor.getUTCMonth();
+    const month = String(monthIndex + 1).padStart(2, '0');
+    let url = '';
+    let link = null;
+    try {
+        const blob = new Blob([phase8BuildTimetableCsv(year, monthIndex)], { type: 'text/csv;charset=utf-8' });
+        url = URL.createObjectURL(blob);
+        link = document.createElement('a');
+        link.href = url;
+        link.download = 'deentime-prayer-times-' + year + '-' + month + '.csv';
+        document.body.appendChild(link);
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        phase8SetTimetableStatus('Monthly prayer timetable exported.');
+    } catch (error) {
+        if (url) URL.revokeObjectURL(url);
+        phase8SetTimetableStatus('The monthly timetable could not be exported.', true);
+    } finally {
+        if (link) link.remove();
+    }
+}
+
+function phase8SendTestNotification() {
+    const status = document.getElementById('notificationStatus');
+    const setStatus = message => {
+        if (status) status.textContent = message;
+    };
+    if (!('Notification' in window)) {
+        setStatus('This browser does not support notifications.');
+        return Promise.resolve(false);
+    }
+    return (async () => {
+        try {
+            let permission = Notification.permission;
+            if (permission === 'default') permission = await Notification.requestPermission();
+            if (permission !== 'granted') {
+                setStatus(permission === 'denied'
+                    ? 'Notifications are blocked. Allow them in your browser site settings to receive a test notification.'
+                    : 'Notification permission was not granted.');
+                return false;
+            }
+            new Notification('DeenTime test notification', {
+                body: 'Notifications are working in this browser.'
+            });
+            setStatus('Test notification sent. Prayer reminder settings were not changed.');
+            return true;
+        } catch (error) {
+            setStatus('The test notification could not be displayed. Check your browser notification settings.');
+            return false;
+        }
+    })();
+}
+
 function phase8RenderTimetable() {
     const heading = document.getElementById('prayerTimetableHeading');
     const location = document.getElementById('prayerTimetableLocation');
     const container = document.getElementById('prayerTimetableTable');
     if (!heading || !container) return;
 
-    const nowParts = getTimeZoneDateParts(new Date(), userSettings.timeZone);
-    const anchor = new Date(Date.UTC(nowParts.year, nowParts.month - 1 + phase8TimetableOffset, 1, 12));
+    const anchor = phase8GetTimetableAnchor();
     const year = anchor.getUTCFullYear();
     const month = anchor.getUTCMonth();
-    heading.textContent = `${new Intl.DateTimeFormat('en-US', { month: 'long', timeZone: 'UTC' }).format(anchor)} ${year} prayer timetable`;
-    if (location) location.textContent = `${userSettings.locationName || formatCoordinates(userSettings.location)} · ${userSettings.timeZone} · ${userSettings.calcMethod} · ${userSettings.madhab}`;
+    const monthInput = document.getElementById('prayerTimetableMonth');
+    if (monthInput) monthInput.value = String(year).padStart(4, '0') + '-' + String(month + 1).padStart(2, '0');
+    heading.textContent = new Intl.DateTimeFormat('en-US', { month: 'long', timeZone: 'UTC' }).format(anchor) + ' ' + year + ' prayer timetable';
+    if (location) location.textContent = (userSettings.locationName || formatCoordinates(userSettings.location))
+        + ' · ' + userSettings.timeZone + ' · ' + userSettings.calcMethod + ' · ' + userSettings.madhab;
 
     container.innerHTML = '';
     const table = document.createElement('table');
@@ -273,20 +399,18 @@ function phase8RenderTimetable() {
     }
     thead.appendChild(headerRow);
     const tbody = document.createElement('tbody');
-    for (let day = 1; day <= phase8DaysInMonth(year, month); day++) {
-        const localNoon = zonedTimeToDate(year, month + 1, day, 12, 0, userSettings.timeZone);
-        const times = getPrayerTimesForDate(localNoon);
+    for (const item of phase8GetTimetableRows(year, month)) {
         const row = document.createElement('tr');
         row.className = 'border-t border-gray-100 dark:border-gray-700';
         const dateCell = document.createElement('th');
         dateCell.scope = 'row';
         dateCell.className = 'px-3 py-2 whitespace-nowrap font-medium';
-        dateCell.textContent = new Intl.DateTimeFormat('en-US', { timeZone: userSettings.timeZone, weekday: 'short', month: 'short', day: 'numeric' }).format(localNoon);
+        dateCell.textContent = item.date;
         row.appendChild(dateCell);
         for (const key of phase8PrayerOrder) {
             const cell = document.createElement('td');
             cell.className = 'px-3 py-2 whitespace-nowrap';
-            cell.textContent = times[key];
+            cell.textContent = item.times[key];
             row.appendChild(cell);
         }
         tbody.appendChild(row);
@@ -294,7 +418,6 @@ function phase8RenderTimetable() {
     table.append(thead, tbody);
     container.appendChild(table);
 }
-
 function phase8GetFastingSchedule(now = new Date()) {
     const todayParts = getTimeZoneDateParts(now, userSettings.timeZone);
     const today = zonedTimeToDate(todayParts.year, todayParts.month, todayParts.day, 12, 0, userSettings.timeZone);
@@ -351,14 +474,16 @@ function phase8Init() {
             phase8ScheduleReminders();
         });
     });
-    document.getElementById('previousPrayerMonth')?.addEventListener('click', () => {
-        phase8TimetableOffset -= 1;
-        phase8RenderTimetable();
+    document.getElementById('previousPrayerMonth')?.addEventListener('click', () => phase8ShiftTimetableMonth(-1));
+    document.getElementById('nextPrayerMonth')?.addEventListener('click', () => phase8ShiftTimetableMonth(1));
+    document.getElementById('prayerTimetableMonth')?.addEventListener('change', event => {
+        const match = /^(\d{4})-(\d{2})$/.exec(event.target.value);
+        if (match) phase8SelectTimetableMonth(Number(match[1]), Number(match[2]) - 1);
+        else phase8RenderTimetable();
     });
-    document.getElementById('nextPrayerMonth')?.addEventListener('click', () => {
-        phase8TimetableOffset += 1;
-        phase8RenderTimetable();
-    });
+    document.getElementById('exportPrayerTimetableCsv')?.addEventListener('click', phase8ExportTimetableCsv);
+    document.getElementById('printPrayerTimetable')?.addEventListener('click', () => window.print());
+    document.getElementById('sendTestNotification')?.addEventListener('click', phase8SendTestNotification);
     document.getElementById('exportSettingsButton')?.addEventListener('click', phase8ExportSettings);
     document.getElementById('importSettingsFile')?.addEventListener('change', phase8ImportSettingsFile);
     phase8Ready = true;
