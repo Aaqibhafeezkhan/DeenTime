@@ -2,6 +2,7 @@ const userSettings = {
     location: { lat: 21.4225, lng: 39.8262 },
     calcMethod: 'MWL',
     madhab: 'Standard',
+    highLats: '',
     notifications: false,
     timeFormat: '24h',
     theme: 'auto',
@@ -648,6 +649,15 @@ function setupEventListeners() {
         if (!CALCULATION_METHODS.includes(event.target.value)) return;
         userSettings.calcMethod = event.target.value;
         prayerTimesCalc.setMethod(event.target.value);
+        prayerTimesCalc.adjust({ asrMethod: userSettings.madhab === 'Hanafi' ? 2 : 1, highLats: userSettings.highLats || undefined });
+        saveSettings();
+        calculatePrayerTimes();
+    });
+
+    document.getElementById('highLatitudeAdjustment')?.addEventListener('change', event => {
+        if (!HIGH_LATITUDE_METHODS.includes(event.target.value)) return;
+        userSettings.highLats = event.target.value;
+        prayerTimesCalc.adjust({ asrMethod: userSettings.madhab === 'Hanafi' ? 2 : 1, highLats: userSettings.highLats || undefined });
         saveSettings();
         calculatePrayerTimes();
     });
@@ -655,7 +665,7 @@ function setupEventListeners() {
     document.getElementById('madhab')?.addEventListener('change', event => {
         if (!MADHABS.includes(event.target.value)) return;
         userSettings.madhab = event.target.value;
-        prayerTimesCalc.adjust({ asrMethod: event.target.value === 'Hanafi' ? 2 : 1 });
+        prayerTimesCalc.adjust({ asrMethod: event.target.value === 'Hanafi' ? 2 : 1, highLats: userSettings.highLats || undefined });
         saveSettings();
         calculatePrayerTimes();
     });
@@ -717,10 +727,12 @@ function setupEventListeners() {
 function syncSettingsControls() {
     const calcMethod = document.getElementById('calcMethod');
     const madhab = document.getElementById('madhab');
+    const highLatitudeAdjustment = document.getElementById('highLatitudeAdjustment');
     const timeFormat = document.getElementById('timeFormat');
     const notifications = document.getElementById('notifications');
     if (calcMethod) calcMethod.value = userSettings.calcMethod;
     if (madhab) madhab.value = userSettings.madhab;
+    if (highLatitudeAdjustment) highLatitudeAdjustment.value = userSettings.highLats;
     if (timeFormat) timeFormat.checked = userSettings.timeFormat === '24h';
     if (notifications) notifications.checked = userSettings.notifications;
 
@@ -770,11 +782,13 @@ function setSettingsMessage(message, error = false) {
 }
 
 function resetSettings() {
-    if (!window.confirm('Reset DeenTime settings stored on this device? This restores the default location, calculation method, madhab, time format, theme, reminder lead time and selected prayer reminders, Tasbih target and dhikr, turns notifications off, and clears your Tasbih count.')) return;
+    if (!window.confirm('Reset DeenTime settings stored on this device? This restores the default location, calculation method, madhab, high-latitude adjustment, time format, theme, reminder lead time and selected prayer reminders, Tasbih target and dhikr, turns notifications off, and clears your Tasbih count.')) return;
     pendingLocationRequest = null;
     safeStorageRemove(SETTINGS_STORAGE_KEY);
     safeStorageRemove(LEGACY_SETTINGS_STORAGE_KEY);
     Object.assign(userSettings, getDefaultSettings());
+    prayerTimesCalc.setMethod(userSettings.calcMethod);
+    prayerTimesCalc.adjust({ asrMethod: userSettings.madhab === 'Hanafi' ? 2 : 1, highLats: userSettings.highLats || undefined });
     tasbihCount = 0;
     safeStorageRemove('deenTimeTasbihState');
     saveSettings();
@@ -801,6 +815,7 @@ const CALCULATION_METHODS = ['MWL', 'ISNA', 'Egypt', 'Makkah', 'Karachi', 'Tehra
 const MADHABS = ['Standard', 'Hanafi'];
 const TIME_FORMATS = ['12h', '24h'];
 const THEMES = ['auto', 'light', 'dark'];
+const HIGH_LATITUDE_METHODS = ['', 'AngleBased', 'OneSeventh', 'NightMiddle'];
 const TASBIH_TARGET_MAX = 10000;
 
 // The target as a whole number from 1 to TASBIH_TARGET_MAX, or null for anything else.
@@ -810,7 +825,7 @@ function parseTasbihTarget(value) {
 }
 
 function getDefaultSettings() {
-    return { location: { lat: 21.4225, lng: 39.8262 }, calcMethod: 'MWL', madhab: 'Standard', notifications: false, timeFormat: '24h', theme: 'auto', tasbihTarget: 33, currentDhikr: 'SubhanAllah', locationName: 'Makkah, Saudi Arabia', timeZone: 'Asia/Riyadh', reminderLeadMinutes: 5, reminderPrayers: { fajr: true, dhuhr: true, asr: true, maghrib: true, isha: true } };
+    return { location: { lat: 21.4225, lng: 39.8262 }, calcMethod: 'MWL', madhab: 'Standard', highLats: '', notifications: false, timeFormat: '24h', theme: 'auto', tasbihTarget: 33, currentDhikr: 'SubhanAllah', locationName: 'Makkah, Saudi Arabia', timeZone: 'Asia/Riyadh', reminderLeadMinutes: 5, reminderPrayers: { fajr: true, dhuhr: true, asr: true, maghrib: true, isha: true } };
 }
 
 function safeStorageGet(key) { try { return window.localStorage.getItem(key); } catch (error) { return null; } }
@@ -827,6 +842,7 @@ function normalizeSettings(saved) {
         location: { lat: Number.isFinite(lat) && lat >= -90 && lat <= 90 ? lat : defaults.location.lat, lng: Number.isFinite(lng) && lng >= -180 && lng <= 180 ? lng : defaults.location.lng },
         calcMethod: CALCULATION_METHODS.includes(source.calcMethod) ? source.calcMethod : defaults.calcMethod,
         madhab: MADHABS.includes(source.madhab) ? source.madhab : defaults.madhab,
+        highLats: HIGH_LATITUDE_METHODS.includes(source.highLats) ? source.highLats : defaults.highLats,
         notifications: source.notifications === true,
         timeFormat: TIME_FORMATS.includes(source.timeFormat) ? source.timeFormat : defaults.timeFormat,
         theme: THEMES.includes(source.theme) ? source.theme : defaults.theme,
@@ -855,7 +871,7 @@ function loadSettings() {
     try { saved = raw ? JSON.parse(raw) : null; } catch (error) { saved = null; }
     Object.assign(userSettings, normalizeSettings(saved));
     prayerTimesCalc.setMethod(userSettings.calcMethod);
-    prayerTimesCalc.adjust({ asrMethod: userSettings.madhab === 'Hanafi' ? 2 : 1 });
+    prayerTimesCalc.adjust({ asrMethod: userSettings.madhab === 'Hanafi' ? 2 : 1, highLats: userSettings.highLats || undefined });
 }
 
 function updateNotificationStatus(message) {

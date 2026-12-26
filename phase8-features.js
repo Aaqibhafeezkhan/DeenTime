@@ -17,6 +17,7 @@ function phase8CreateSettingsBackup() {
             timeZone: userSettings.timeZone,
             calcMethod: userSettings.calcMethod,
             madhab: userSettings.madhab,
+            highLats: userSettings.highLats,
             timeFormat: userSettings.timeFormat,
             theme: userSettings.theme,
             tasbihTarget: userSettings.tasbihTarget,
@@ -36,7 +37,7 @@ function phase8ValidateSettingsBackup(payload) {
         || !payload.settings || typeof payload.settings !== 'object' || Array.isArray(payload.settings)) {
         throw new Error('This is not a supported DeenTime settings backup.');
     }
-    const allowed = ['location', 'locationName', 'timeZone', 'calcMethod', 'madhab', 'timeFormat', 'theme', 'tasbihTarget', 'currentDhikr', 'reminderLeadMinutes', 'reminderPrayers'];
+    const allowed = ['location', 'locationName', 'timeZone', 'calcMethod', 'madhab', 'highLats', 'timeFormat', 'theme', 'tasbihTarget', 'currentDhikr', 'reminderLeadMinutes', 'reminderPrayers'];
     const source = payload.settings;
     if (!Object.keys(source).length || Object.keys(source).some(key => !allowed.includes(key))) throw new Error('The backup contains unsupported settings.');
 
@@ -71,6 +72,10 @@ function phase8ValidateSettingsBackup(payload) {
     if (Object.hasOwn(source, 'madhab')) {
         if (!MADHABS.includes(source.madhab)) throw new Error('The backup contains an unsupported madhab.');
         next.madhab = source.madhab;
+    }
+    if (Object.hasOwn(source, 'highLats')) {
+        if (!HIGH_LATITUDE_METHODS.includes(source.highLats)) throw new Error('The backup contains an unsupported high-latitude adjustment method.');
+        next.highLats = source.highLats;
     }
     if (Object.hasOwn(source, 'timeFormat')) {
         if (!TIME_FORMATS.includes(source.timeFormat)) throw new Error('The backup contains an unsupported time format.');
@@ -157,7 +162,7 @@ function phase8ApplySettingsBackup(settings) {
 
     Object.assign(userSettings, candidate);
     prayerTimesCalc.setMethod(userSettings.calcMethod);
-    prayerTimesCalc.adjust({ asrMethod: userSettings.madhab === 'Hanafi' ? 2 : 1 });
+    prayerTimesCalc.adjust({ asrMethod: userSettings.madhab === 'Hanafi' ? 2 : 1, highLats: userSettings.highLats || undefined });
     syncSettingsControls();
     initTheme();
     updateLocationDisplay();

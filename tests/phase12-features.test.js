@@ -21,6 +21,7 @@ const windowObject = { addEventListener() {}, confirm() { return true; }, Notifi
 let failTasbihWrite = false;
 let failSettingsWrite = false;
 let tasbihApplyCalls = 0;
+let prayerAdjustments = {};
 const context = {
     console, Date: MockDate, Math, Intl,
     setTimeout(callback, delay) { const timer = { callback, delay, dueAt: MockDate.now() + delay, cleared: false }; timers.push(timer); return timer; },
@@ -30,12 +31,13 @@ const context = {
     Notification: Object.assign(function Notification() {}, { permission: 'granted' }),
     userSettings: {
         location: { lat: 19.076, lng: 72.8777 }, locationName: 'Mumbai', timeZone: 'Asia/Kolkata',
-        calcMethod: 'MWL', madhab: 'Hanafi', notifications: false, timeFormat: '24h', theme: 'dark',
+        calcMethod: 'MWL', madhab: 'Hanafi', highLats: 'NightMiddle', notifications: false, timeFormat: '24h', theme: 'dark',
         tasbihTarget: 99, currentDhikr: 'Alhamdulillah', reminderLeadMinutes: 0,
         reminderPrayers: { fajr: true, dhuhr: true, asr: false, maghrib: true, isha: false }
     },
-    prayerTimesCalc: { setMethod() {}, adjust() {} },
+    prayerTimesCalc: { setMethod() {}, adjust(settings) { prayerAdjustments = { ...settings }; } },
     CALCULATION_METHODS: ['MWL', 'ISNA'], MADHABS: ['Standard', 'Hanafi'],
+    HIGH_LATITUDE_METHODS: ['', 'AngleBased', 'OneSeventh', 'NightMiddle'],
     TIME_FORMATS: ['12h', '24h'], THEMES: ['auto', 'light', 'dark'],
     SETTINGS_STORAGE_KEY: 'deenTimeSettings', tasbihCount: 12,
     isValidTimeZone(zone) { try { new Intl.DateTimeFormat('en-US', { timeZone: zone }); return true; } catch { return false; } },
@@ -84,6 +86,8 @@ context.phase7WriteTasbihState = state => {
 };
 assert.equal(context.phase8ApplySettingsBackup({ ...context.userSettings, tasbihTarget: 250 }), true);
 assert.equal(context.userSettings.tasbihTarget, 250);
+assert.equal(context.userSettings.highLats, 'NightMiddle');
+assert.equal(prayerAdjustments.highLats, 'NightMiddle', 'import applies the saved high-latitude method');
 assert.equal(context.phase8CreateSettingsBackup().settings.tasbihTarget, 250, 'a custom target should be exported');
 assert.deepEqual(stored, [{ count: 12, target: 250, dhikr: 'Alhamdulillah' }], 'the separate Tasbih state should persist the imported target');
 
@@ -119,6 +123,7 @@ assert.equal(backup.version, 1);
 assert.equal(Object.hasOwn(backup.settings, 'notifications'), false);
 assert.equal(Object.hasOwn(backup.settings, 'tasbihCount'), false);
 assert.equal(backup.settings.reminderPrayers.asr, false);
+assert.equal(backup.settings.highLats, 'NightMiddle');
 
 const restored = context.phase8ValidateSettingsBackup({
     schema:'deentime.settings.backup', version:1,
@@ -128,11 +133,21 @@ assert.equal(restored.calcMethod, 'ISNA');
 assert.deepEqual({ ...restored.location }, { lat:18.5204, lng:73.8567 });
 assert.equal(restored.locationName, 'Lat 18.5204, Lng 73.8567');
 assert.equal(restored.madhab, 'Hanafi');
+assert.equal(restored.highLats, 'NightMiddle');
 assert.equal(restored.notifications, false);
+
+const selectedHighLatitude = context.phase8ValidateSettingsBackup({
+    schema: 'deentime.settings.backup', version: 1,
+    settings: { highLats: 'OneSeventh' }
+});
+assert.equal(context.phase8ApplySettingsBackup(selectedHighLatitude), true);
+assert.equal(context.userSettings.highLats, 'OneSeventh');
+assert.equal(prayerAdjustments.highLats, 'OneSeventh');
 
 for (const invalid of [
     {schema:'deentime.settings.backup',version:2,settings:{calcMethod:'MWL'}},
     {schema:'deentime.settings.backup',version:1,settings:{calcMethod:'unknown'}},
+    {schema:'deentime.settings.backup',version:1,settings:{highLats:'SolarNoon'}},
     {schema:'deentime.settings.backup',version:1,settings:{location:{lat:91,lng:0}}},
     {schema:'deentime.settings.backup',version:1,settings:{timeZone:'Mars/Phobos'}},
     {schema:'deentime.settings.backup',version:1,settings:{notifications:true}},
