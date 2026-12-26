@@ -279,6 +279,16 @@
                             <option value="Hanafi">Hanafi</option>
                         </select>
                     </div>
+                    <div>
+                        <label for="highLatitudeAdjustment" class="block text-sm text-gray-600 dark:text-gray-400 mb-2">High-latitude adjustment</label>
+                        <select id="highLatitudeAdjustment" class="w-full p-3 rounded-lg border border-gray-200 dark:border-gray-600 dark:bg-gray-700 dark:text-white">
+                            <option value="">No adjustment (default)</option>
+                            <option value="AngleBased">Angle-based</option>
+                            <option value="OneSeventh">One-seventh of the night</option>
+                            <option value="NightMiddle">Middle of the night</option>
+                        </select>
+                        <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">Choose the adjustment used for high-latitude locations. Compare like-for-like settings and follow a trusted local timetable.</p>
+                    </div>
                     <div class="flex items-center justify-between">
                         <span class="text-sm text-gray-600 dark:text-gray-400">Browser notifications</span>
                         <label class="relative inline-flex items-center cursor-pointer">
