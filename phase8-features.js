@@ -145,7 +145,7 @@ function phase8ValidateSettingsBackup(payload) {
         next.quietHours = { ...value };
     }
     if (Object.hasOwn(source, 'reminderLeadMinutes')) {
-        if (![0, 5, 10].includes(source.reminderLeadMinutes)) throw new Error('The backup contains an unsupported reminder lead time.');
+        if (!REMINDER_LEAD_MINUTES.includes(source.reminderLeadMinutes)) throw new Error('The backup contains an unsupported reminder lead time.');
         next.reminderLeadMinutes = source.reminderLeadMinutes;
     }
     if (Object.hasOwn(source, 'reminderPrayers')) {
@@ -304,7 +304,7 @@ async function phase8ImportSettingsFile(event) {
 }
 
 function phase8NormalizeReminderSettings() {
-    if (![0, 5, 10].includes(userSettings.reminderLeadMinutes)) userSettings.reminderLeadMinutes = 5;
+    if (!REMINDER_LEAD_MINUTES.includes(userSettings.reminderLeadMinutes)) userSettings.reminderLeadMinutes = 5;
     if (typeof normalizePrayerMinuteAdjustments === 'function')
         userSettings.perPrayerMinuteAdjustments = normalizePrayerMinuteAdjustments(userSettings.perPrayerMinuteAdjustments);
     if (typeof normalizeQuietHours === 'function')
@@ -749,7 +749,12 @@ function phase8Init() {
     phase8NormalizeReminderSettings();
     phase8SyncReminderControls();
     document.getElementById('reminderLeadTime')?.addEventListener('change', event => {
-        userSettings.reminderLeadMinutes = Number(event.target.value);
+        const leadMinutes = Number(event.target.value);
+        if (!REMINDER_LEAD_MINUTES.includes(leadMinutes)) {
+            phase8SyncReminderControls();
+            return;
+        }
+        userSettings.reminderLeadMinutes = leadMinutes;
         saveSettings();
         phase8ScheduleReminders();
     });

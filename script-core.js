@@ -878,6 +878,7 @@ const LEGACY_SETTINGS_STORAGE_KEY = 'azaanSettings';
 const CALCULATION_METHODS = ['MWL', 'ISNA', 'Egypt', 'Makkah', 'Karachi', 'Tehran', 'Jafari'];
 const MADHABS = ['Standard', 'Hanafi'];
 const HIJRI_ADJUSTMENTS = [-1, 0, 1];
+const REMINDER_LEAD_MINUTES = [0, 5, 10, 15, 30, 60];
 const TIME_FORMATS = ['12h', '24h'];
 const THEMES = ['auto', 'light', 'dark'];
 const HIGH_LATITUDE_METHODS = ['', 'AngleBased', 'OneSeventh', 'NightMiddle'];
@@ -916,7 +917,7 @@ function normalizeSettings(saved) {
         currentDhikr: typeof source.currentDhikr === 'string' && source.currentDhikr.trim() ? source.currentDhikr : defaults.currentDhikr,
         locationName: typeof source.locationName === 'string' && source.locationName.trim() ? source.locationName : defaults.locationName,
         timeZone: isValidTimeZone(source.timeZone) ? source.timeZone : defaults.timeZone,
-        reminderLeadMinutes: [0, 5, 10].includes(Number(source.reminderLeadMinutes)) ? Number(source.reminderLeadMinutes) : defaults.reminderLeadMinutes,
+        reminderLeadMinutes: REMINDER_LEAD_MINUTES.includes(Number(source.reminderLeadMinutes)) ? Number(source.reminderLeadMinutes) : defaults.reminderLeadMinutes,
         perPrayerMinuteAdjustments: normalizePrayerMinuteAdjustments(source.perPrayerMinuteAdjustments),
         quietHours: normalizeQuietHours(source.quietHours),
         reminderPrayers: {
