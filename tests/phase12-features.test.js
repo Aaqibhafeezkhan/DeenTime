@@ -11,7 +11,16 @@ class MockDate extends NativeDate {
     constructor(...args) { super(...(args.length ? args : [clockNow])); }
     static now() { return clockNow; }
 }
-const windowObject = { addEventListener() {}, confirm() { return true; }, Notification: { permission: 'granted' } };
+const storage = new Map();
+const localStorage = {
+    getItem(key) { return storage.has(key) ? storage.get(key) : null; },
+    setItem(key, value) { storage.set(key, String(value)); },
+    removeItem(key) { storage.delete(key); }
+};
+const windowObject = { addEventListener() {}, confirm() { return true; }, Notification: { permission: 'granted' }, localStorage };
+let failTasbihWrite = false;
+let failSettingsWrite = false;
+let tasbihApplyCalls = 0;
 const context = {
     console, Date: MockDate, Math, Intl,
     setTimeout(callback, delay) { const timer = { callback, delay, dueAt: MockDate.now() + delay, cleared: false }; timers.push(timer); return timer; },
@@ -30,7 +39,7 @@ const context = {
     TIME_FORMATS: ['12h', '24h'], THEMES: ['auto', 'light', 'dark'],
     SETTINGS_STORAGE_KEY: 'deenTimeSettings', tasbihCount: 12,
     isValidTimeZone(zone) { try { new Intl.DateTimeFormat('en-US', { timeZone: zone }); return true; } catch { return false; } },
-    safeStorageSet() { return true; }, saveSettings() {}, updateNotificationStatus() {},
+    safeStorageSet(key, value) { if (failSettingsWrite) return false; try { windowObject.localStorage.setItem(key, value); return true; } catch (error) { return false; } }, saveSettings() {}, updateNotificationStatus() {},
     prayerNames: { fajr:{name:'Fajr'}, dhuhr:{name:'Dhuhr'}, asr:{name:'Asr'}, maghrib:{name:'Maghrib'}, isha:{name:'Isha'} },
     addDaysInTimeZone(date, days, zone) {
         const p = context.getTimeZoneDateParts(date, zone);
@@ -55,7 +64,10 @@ const context = {
     parseTime(value) { return value.split(':').map(Number); },
     formatCoordinates(location) { return `Lat ${location.lat.toFixed(4)}, Lng ${location.lng.toFixed(4)}`; },
     syncSettingsControls() {}, initTheme() {}, updateLocationDisplay() {}, calculatePrayerTimes() {},
-    parseTasbihTarget, phase7ApplyTasbihState() {}, phase7WriteTasbihState() {}
+    parseTasbihTarget, phase7ApplyTasbihState() { tasbihApplyCalls += 1; }, phase7WriteTasbihState(state) {
+        if (failTasbihWrite) return false;
+        return true;
+    }
 };
 vm.createContext(context);
 vm.runInContext(source, context);
@@ -65,10 +77,40 @@ for (const tasbihTarget of [33, 99, 100, 7, 10000]) {
     assert.equal(settings.tasbihTarget, tasbihTarget, `a backup with the target ${tasbihTarget} should import`);
 }
 const stored = [];
-context.phase7WriteTasbihState = state => stored.push({ ...state });
+context.phase7WriteTasbihState = state => {
+    if (failTasbihWrite) return false;
+    stored.push({ ...state });
+    return true;
+};
 assert.equal(context.phase8ApplySettingsBackup({ ...context.userSettings, tasbihTarget: 250 }), true);
-assert.deepEqual(stored, [{ count: 12, target: 250, dhikr: 'Alhamdulillah' }], 'the imported target should survive a reload');
+assert.equal(context.userSettings.tasbihTarget, 250);
 assert.equal(context.phase8CreateSettingsBackup().settings.tasbihTarget, 250, 'a custom target should be exported');
+assert.deepEqual(stored, [{ count: 12, target: 250, dhikr: 'Alhamdulillah' }], 'the separate Tasbih state should persist the imported target');
+
+const previousWriteFailureStorage = storage.get('deenTimeSettings');
+const previousWriteFailureStored = stored.map(state => ({ ...state }));
+const previousWriteFailureApplyCalls = tasbihApplyCalls;
+failSettingsWrite = true;
+assert.equal(context.phase8ApplySettingsBackup({ ...context.userSettings, tasbihTarget: 8 }), false, 'a failed settings write must fail the import');
+assert.equal(storage.get('deenTimeSettings'), previousWriteFailureStorage, 'a failed settings write must leave persistent settings unchanged');
+assert.deepEqual(stored, previousWriteFailureStored, 'a failed settings write must not update the Tasbih state');
+assert.equal(tasbihApplyCalls, previousWriteFailureApplyCalls, 'a failed settings write must not update the visible state');
+failSettingsWrite = false;
+
+const previousStoredTasbih = stored.map(state => ({ ...state }));
+const previousSettingsStorage = storage.get('deenTimeSettings');
+const previousApplyCalls = tasbihApplyCalls;
+failTasbihWrite = true;
+assert.equal(context.phase8ApplySettingsBackup({ ...context.userSettings, tasbihTarget: 7 }), false, 'a failed Tasbih-state write must fail the import');
+assert.equal(storage.get('deenTimeSettings'), previousSettingsStorage, 'the settings write must roll back when the Tasbih write fails');
+assert.equal(context.userSettings.tasbihTarget, 250, 'in-memory settings must remain unchanged after a failed import');
+assert.deepEqual(stored, previousStoredTasbih, 'a failed Tasbih-state write must leave the previous separate state intact');
+assert.equal(tasbihApplyCalls, previousApplyCalls, 'failed imports must not update the visible Tasbih state');
+
+storage.delete('deenTimeSettings');
+assert.equal(context.phase8ApplySettingsBackup({ ...context.userSettings, tasbihTarget: 33 }), false);
+assert.equal(storage.has('deenTimeSettings'), false, 'a failed import must remove a newly-created settings entry');
+failTasbihWrite = false;
 context.userSettings.tasbihTarget = 99;
 
 const backup = context.phase8CreateSettingsBackup();

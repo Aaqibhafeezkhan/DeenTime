@@ -111,12 +111,50 @@ function phase8SetBackupStatus(message, error = false) {
     status.className = error ? 'mt-2 text-xs text-red-600 dark:text-red-400' : 'mt-2 text-xs text-teal-600 dark:text-teal-400';
 }
 
+function phase8RestoreSettingsStorage(previousValue) {
+    try {
+        if (previousValue === null) window.localStorage.removeItem(SETTINGS_STORAGE_KEY);
+        else window.localStorage.setItem(SETTINGS_STORAGE_KEY, previousValue);
+        return true;
+    } catch (error) {
+        return false;
+    }
+}
+
 function phase8ApplySettingsBackup(settings) {
     const candidate = { ...settings, notifications: userSettings.notifications };
+    let previousSettings;
+    try {
+        previousSettings = window.localStorage.getItem(SETTINGS_STORAGE_KEY);
+    } catch (error) {
+        phase8SetBackupStatus('Settings could not be saved. Your current settings were left unchanged.', true);
+        return false;
+    }
     if (!safeStorageSet(SETTINGS_STORAGE_KEY, JSON.stringify(candidate))) {
         phase8SetBackupStatus('Settings could not be saved. Your current settings were left unchanged.', true);
         return false;
     }
+
+    const tasbih = { count: tasbihCount, target: candidate.tasbihTarget, dhikr: candidate.currentDhikr };
+    if (typeof phase7WriteTasbihState === 'function') {
+        let tasbihSaved = false;
+        try {
+            tasbihSaved = phase7WriteTasbihState(tasbih) !== false;
+        } catch (error) {
+            tasbihSaved = false;
+        }
+        if (!tasbihSaved) {
+            const restored = phase8RestoreSettingsStorage(previousSettings);
+            phase8SetBackupStatus(
+                restored
+                    ? 'Tasbih state could not be saved. Your previous settings were restored.'
+                    : 'Tasbih state could not be saved and previous settings could not be restored. Restore your backup before continuing.',
+                true
+            );
+            return false;
+        }
+    }
+
     Object.assign(userSettings, candidate);
     prayerTimesCalc.setMethod(userSettings.calcMethod);
     prayerTimesCalc.adjust({ asrMethod: userSettings.madhab === 'Hanafi' ? 2 : 1 });
@@ -124,9 +162,6 @@ function phase8ApplySettingsBackup(settings) {
     initTheme();
     updateLocationDisplay();
     if (typeof phase7ApplyTasbihState === 'function') {
-        const tasbih = { count: tasbihCount, target: userSettings.tasbihTarget, dhikr: userSettings.currentDhikr };
-        // The Tasbih state is stored on its own and read first, so the imported target has to go there too.
-        phase7WriteTasbihState(tasbih);
         phase7ApplyTasbihState(tasbih);
     }
     calculatePrayerTimes();
