@@ -2,6 +2,7 @@ const userSettings = {
     location: { lat: 21.4225, lng: 39.8262 },
     calcMethod: 'MWL',
     madhab: 'Standard',
+    hijriAdjustment: 0,
     notifications: false,
     timeFormat: '24h',
     theme: 'auto',
@@ -660,6 +661,14 @@ function setupEventListeners() {
         calculatePrayerTimes();
     });
 
+    document.getElementById('hijriAdjustment')?.addEventListener('change', event => {
+        const adjustment = Number(event.target.value);
+        if (!HIJRI_ADJUSTMENTS.includes(adjustment)) return;
+        userSettings.hijriAdjustment = adjustment;
+        saveSettings();
+        refreshHijriDates();
+    });
+
     document.getElementById('timeFormat')?.addEventListener('change', event => {
         userSettings.timeFormat = event.target.checked ? '24h' : '12h';
         saveSettings();
@@ -717,10 +726,12 @@ function setupEventListeners() {
 function syncSettingsControls() {
     const calcMethod = document.getElementById('calcMethod');
     const madhab = document.getElementById('madhab');
+    const hijriAdjustment = document.getElementById('hijriAdjustment');
     const timeFormat = document.getElementById('timeFormat');
     const notifications = document.getElementById('notifications');
     if (calcMethod) calcMethod.value = userSettings.calcMethod;
     if (madhab) madhab.value = userSettings.madhab;
+    if (hijriAdjustment) hijriAdjustment.value = String(userSettings.hijriAdjustment);
     if (timeFormat) timeFormat.checked = userSettings.timeFormat === '24h';
     if (notifications) notifications.checked = userSettings.notifications;
 
@@ -770,7 +781,7 @@ function setSettingsMessage(message, error = false) {
 }
 
 function resetSettings() {
-    if (!window.confirm('Reset DeenTime settings stored on this device? This restores the default location, calculation method, madhab, time format, theme, reminder lead time and selected prayer reminders, Tasbih target and dhikr, turns notifications off, and clears your Tasbih count.')) return;
+    if (!window.confirm('Reset DeenTime settings stored on this device? This restores the default location, calculation method, madhab, Hijri date adjustment, time format, theme, reminder lead time and selected prayer reminders, Tasbih target and dhikr, turns notifications off, and clears your Tasbih count.')) return;
     pendingLocationRequest = null;
     safeStorageRemove(SETTINGS_STORAGE_KEY);
     safeStorageRemove(LEGACY_SETTINGS_STORAGE_KEY);
@@ -784,6 +795,7 @@ function resetSettings() {
     updateLocationDisplay();
     renderNamesOfAllah();
     calculatePrayerTimes();
+    if (typeof refreshHijriDates === 'function') refreshHijriDates();
     setSettingsMessage('Local DeenTime settings were reset.');
 }
 
@@ -799,6 +811,7 @@ const SETTINGS_STORAGE_KEY = 'deenTimeSettings';
 const LEGACY_SETTINGS_STORAGE_KEY = 'azaanSettings';
 const CALCULATION_METHODS = ['MWL', 'ISNA', 'Egypt', 'Makkah', 'Karachi', 'Tehran', 'Jafari'];
 const MADHABS = ['Standard', 'Hanafi'];
+const HIJRI_ADJUSTMENTS = [-1, 0, 1];
 const TIME_FORMATS = ['12h', '24h'];
 const THEMES = ['auto', 'light', 'dark'];
 const TASBIH_TARGET_MAX = 10000;
@@ -810,7 +823,7 @@ function parseTasbihTarget(value) {
 }
 
 function getDefaultSettings() {
-    return { location: { lat: 21.4225, lng: 39.8262 }, calcMethod: 'MWL', madhab: 'Standard', notifications: false, timeFormat: '24h', theme: 'auto', tasbihTarget: 33, currentDhikr: 'SubhanAllah', locationName: 'Makkah, Saudi Arabia', timeZone: 'Asia/Riyadh', reminderLeadMinutes: 5, reminderPrayers: { fajr: true, dhuhr: true, asr: true, maghrib: true, isha: true } };
+    return { location: { lat: 21.4225, lng: 39.8262 }, calcMethod: 'MWL', madhab: 'Standard', hijriAdjustment: 0, notifications: false, timeFormat: '24h', theme: 'auto', tasbihTarget: 33, currentDhikr: 'SubhanAllah', locationName: 'Makkah, Saudi Arabia', timeZone: 'Asia/Riyadh', reminderLeadMinutes: 5, reminderPrayers: { fajr: true, dhuhr: true, asr: true, maghrib: true, isha: true } };
 }
 
 function safeStorageGet(key) { try { return window.localStorage.getItem(key); } catch (error) { return null; } }
@@ -827,6 +840,7 @@ function normalizeSettings(saved) {
         location: { lat: Number.isFinite(lat) && lat >= -90 && lat <= 90 ? lat : defaults.location.lat, lng: Number.isFinite(lng) && lng >= -180 && lng <= 180 ? lng : defaults.location.lng },
         calcMethod: CALCULATION_METHODS.includes(source.calcMethod) ? source.calcMethod : defaults.calcMethod,
         madhab: MADHABS.includes(source.madhab) ? source.madhab : defaults.madhab,
+        hijriAdjustment: HIJRI_ADJUSTMENTS.includes(source.hijriAdjustment) ? source.hijriAdjustment : defaults.hijriAdjustment,
         notifications: source.notifications === true,
         timeFormat: TIME_FORMATS.includes(source.timeFormat) ? source.timeFormat : defaults.timeFormat,
         theme: THEMES.includes(source.theme) ? source.theme : defaults.theme,

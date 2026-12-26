@@ -17,6 +17,7 @@ function phase8CreateSettingsBackup() {
             timeZone: userSettings.timeZone,
             calcMethod: userSettings.calcMethod,
             madhab: userSettings.madhab,
+            hijriAdjustment: userSettings.hijriAdjustment,
             timeFormat: userSettings.timeFormat,
             theme: userSettings.theme,
             tasbihTarget: userSettings.tasbihTarget,
@@ -36,7 +37,7 @@ function phase8ValidateSettingsBackup(payload) {
         || !payload.settings || typeof payload.settings !== 'object' || Array.isArray(payload.settings)) {
         throw new Error('This is not a supported DeenTime settings backup.');
     }
-    const allowed = ['location', 'locationName', 'timeZone', 'calcMethod', 'madhab', 'timeFormat', 'theme', 'tasbihTarget', 'currentDhikr', 'reminderLeadMinutes', 'reminderPrayers'];
+    const allowed = ['location', 'locationName', 'timeZone', 'calcMethod', 'madhab', 'hijriAdjustment', 'timeFormat', 'theme', 'tasbihTarget', 'currentDhikr', 'reminderLeadMinutes', 'reminderPrayers'];
     const source = payload.settings;
     if (!Object.keys(source).length || Object.keys(source).some(key => !allowed.includes(key))) throw new Error('The backup contains unsupported settings.');
 
@@ -71,6 +72,10 @@ function phase8ValidateSettingsBackup(payload) {
     if (Object.hasOwn(source, 'madhab')) {
         if (!MADHABS.includes(source.madhab)) throw new Error('The backup contains an unsupported madhab.');
         next.madhab = source.madhab;
+    }
+    if (Object.hasOwn(source, 'hijriAdjustment')) {
+        if (!HIJRI_ADJUSTMENTS.includes(source.hijriAdjustment)) throw new Error('The backup contains an unsupported Hijri date adjustment.');
+        next.hijriAdjustment = source.hijriAdjustment;
     }
     if (Object.hasOwn(source, 'timeFormat')) {
         if (!TIME_FORMATS.includes(source.timeFormat)) throw new Error('The backup contains an unsupported time format.');
@@ -165,6 +170,7 @@ function phase8ApplySettingsBackup(settings) {
         phase7ApplyTasbihState(tasbih);
     }
     calculatePrayerTimes();
+    if (typeof refreshHijriDates === 'function') refreshHijriDates();
     phase8SyncReminderControls();
     phase8SetBackupStatus('Settings backup imported successfully.');
     return true;
