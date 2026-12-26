@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const { parseTasbihTarget } = require('./support/script-core.js');
 
 const source = fs.readFileSync(path.join(__dirname, '..', 'phase7.js'), 'utf8');
 
@@ -27,6 +28,8 @@ function createContext(navigator) {
     const listeners = {};
     const context = {
         navigator,
+        parseTasbihTarget,
+        TASBIH_TARGET_MAX: 10000,
         userSettings: { tasbihTarget: 33, currentDhikr: 'SubhanAllah' },
         saveSettings() {},
         document: {
@@ -73,6 +76,39 @@ assert.deepEqual(vibrations, [200], 'vibration should not repeat past the target
 
 run('setTasbihTarget(99); resetTasbih(); for (let i = 0; i < 99; i++) incrementTasbih();');
 assert.equal(status(), 'Alhamdulillah: 99 of 99. Target of 99 reached.', 'the message should reflect the selected target');
+
+// A custom target, typed in the form.
+let prevented = 0;
+const submit = value => {
+    elements.tasbihCustomTarget.value = value;
+    context.submitCustomTasbihTarget({ preventDefault() { prevented += 1; } });
+};
+const custom = elements.tasbihCustomTarget = Object.assign(createElement('tasbihCustomTarget'), { value: '' });
+const message = elements.tasbihTargetMessage = createElement('tasbihTargetMessage');
+run('resetTasbih();');
+submit('7');
+assert.equal(status(), 'Alhamdulillah: 0 of 7');
+assert.equal(custom.value, '7', 'the field should show the custom target');
+for (const value of ['', '0', '-3', '2.5', '10001', 'abc']) {
+    submit(value);
+    assert.equal(run('userSettings.tasbihTarget'), 7, `"${value}" should leave the target alone`);
+    assert.equal(message.textContent, 'Enter a whole number from 1 to 10000.');
+    assert.equal(custom.attributes['aria-invalid'], 'true');
+}
+run('incrementTasbih();');
+assert.equal(custom.value, 'abc', 'counting should not clear what is being typed');
+submit('7');
+assert.equal(message.textContent, '', 'a valid target should clear the message');
+assert.equal(custom.attributes['aria-invalid'], 'false');
+submit('12');
+run('setTasbihTarget(99);');
+assert.equal(custom.value, '', 'a preset should clear the field');
+submit('0');
+run('setTasbihTarget(99);');
+assert.equal(custom.value, '', 'choosing the current target again should clear the field');
+assert.equal(message.textContent, '', 'and its message');
+assert.equal(custom.attributes['aria-invalid'], 'false');
+assert.equal(prevented, 10, 'the form should never load a new page');
 
 const noVibrate = createContext({});
 assert.doesNotThrow(() => vm.runInContext('resetTasbih(); for (let i = 0; i < 33; i++) incrementTasbih();', noVibrate), 'vibration should stay optional');

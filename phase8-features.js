@@ -81,7 +81,7 @@ function phase8ValidateSettingsBackup(payload) {
         next.theme = source.theme;
     }
     if (Object.hasOwn(source, 'tasbihTarget')) {
-        if (![33, 99, 100].includes(source.tasbihTarget)) throw new Error('The backup contains an unsupported Tasbih target.');
+        if (typeof source.tasbihTarget !== 'number' || parseTasbihTarget(source.tasbihTarget) === null) throw new Error('The backup contains an unsupported Tasbih target.');
         next.tasbihTarget = source.tasbihTarget;
     }
     if (Object.hasOwn(source, 'currentDhikr')) {
@@ -124,7 +124,10 @@ function phase8ApplySettingsBackup(settings) {
     initTheme();
     updateLocationDisplay();
     if (typeof phase7ApplyTasbihState === 'function') {
-        phase7ApplyTasbihState({ count: tasbihCount, target: userSettings.tasbihTarget, dhikr: userSettings.currentDhikr });
+        const tasbih = { count: tasbihCount, target: userSettings.tasbihTarget, dhikr: userSettings.currentDhikr };
+        // The Tasbih state is stored on its own and read first, so the imported target has to go there too.
+        phase7WriteTasbihState(tasbih);
+        phase7ApplyTasbihState(tasbih);
     }
     calculatePrayerTimes();
     phase8SyncReminderControls();

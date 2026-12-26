@@ -2,7 +2,7 @@ const phase7TasbihTargets = [33, 99, 100];
 const phase7TasbihStorageKey = 'deenTimeTasbihState';
 
 function createTasbihState(source = {}) {
-    const target = phase7TasbihTargets.includes(Number(source.target)) ? Number(source.target) : 33;
+    const target = parseTasbihTarget(source.target) ?? 33;
     const count = Number.isInteger(Number(source.count)) && Number(source.count) >= 0 ? Number(source.count) : 0;
     const dhikr = typeof source.dhikr === 'string' && source.dhikr.trim() ? source.dhikr : 'SubhanAllah';
     return { count, target, dhikr };
@@ -12,7 +12,7 @@ function phase7TasbihReducer(state, action) {
     const current = createTasbihState(state);
     if (action.type === 'increment') return { ...current, count: current.count + 1 };
     if (action.type === 'reset') return { ...current, count: 0 };
-    if (action.type === 'target' && phase7TasbihTargets.includes(Number(action.value))) return { ...current, target: Number(action.value) };
+    if (action.type === 'target') return { ...current, target: parseTasbihTarget(action.value) ?? current.target };
     if (action.type === 'dhikr' && typeof action.value === 'string' && action.value.trim()) return { ...current, dhikr: action.value };
     return current;
 }
@@ -35,7 +35,7 @@ function phase7WriteTasbihState(state) {
     return true;
 }
 
-function phase7ApplyTasbihState(state) {
+function phase7ApplyTasbihState(state, keepTypedTarget = false) {
     const next = createTasbihState(state);
     tasbihCount = next.count;
     userSettings.tasbihTarget = next.target;
@@ -58,6 +58,12 @@ function phase7ApplyTasbihState(state) {
         button.setAttribute('aria-pressed', String(active));
     });
 
+    const custom = document.getElementById('tasbihCustomTarget');
+    if (custom && !keepTypedTarget) {
+        custom.value = phase7TasbihTargets.includes(next.target) ? '' : String(next.target);
+        phase7SetTargetMessage('');
+    }
+
     document.querySelectorAll('.dhikr-btn').forEach(button => {
         const active = button.textContent.trim() === next.dhikr;
         button.classList.toggle('bg-teal-100', active);
@@ -79,9 +85,15 @@ function phase7ApplyTasbihState(state) {
     }
 }
 
-function phase7PersistTasbihState(state) {
+function phase7SetTargetMessage(text) {
+    const message = document.getElementById('tasbihTargetMessage');
+    if (message) message.textContent = text;
+    document.getElementById('tasbihCustomTarget')?.setAttribute('aria-invalid', String(Boolean(text)));
+}
+
+function phase7PersistTasbihState(state, keepTypedTarget) {
     phase7WriteTasbihState(state);
-    phase7ApplyTasbihState(state);
+    phase7ApplyTasbihState(state, keepTypedTarget);
     if (typeof saveSettings === 'function') saveSettings();
 }
 
@@ -90,20 +102,31 @@ function setTasbihTarget(target) {
     phase7PersistTasbihState(state);
 }
 
+function submitCustomTasbihTarget(event) {
+    event.preventDefault();
+    const target = parseTasbihTarget(document.getElementById('tasbihCustomTarget').value);
+    if (target === null) {
+        phase7SetTargetMessage('Enter a whole number from 1 to ' + TASBIH_TARGET_MAX + '.');
+        return;
+    }
+    setTasbihTarget(target);
+}
+
+// Counting, resetting the count and changing the dhikr keep a target that is being typed.
 function incrementTasbih() {
     const state = phase7TasbihReducer({ count: tasbihCount, target: userSettings.tasbihTarget, dhikr: userSettings.currentDhikr }, { type: 'increment' });
-    phase7PersistTasbihState(state);
+    phase7PersistTasbihState(state, true);
     if (state.count === state.target && navigator.vibrate) navigator.vibrate(200);
 }
 
 function resetTasbih() {
     const state = phase7TasbihReducer({ count: tasbihCount, target: userSettings.tasbihTarget, dhikr: userSettings.currentDhikr }, { type: 'reset' });
-    phase7PersistTasbihState(state);
+    phase7PersistTasbihState(state, true);
 }
 
 function setDhikr(dhikr) {
     const state = phase7TasbihReducer({ count: tasbihCount, target: userSettings.tasbihTarget, dhikr: userSettings.currentDhikr }, { type: 'dhikr', value: dhikr });
-    phase7PersistTasbihState(state);
+    phase7PersistTasbihState(state, true);
 }
 
 function setupPhase7Tasbih() {
@@ -129,6 +152,8 @@ function setupPhase7Tasbih() {
     panel.querySelectorAll('.dhikr-btn').forEach(button => {
         button.setAttribute('type', 'button');
     });
+
+    document.getElementById('tasbihTargetForm')?.addEventListener('submit', submitCustomTasbihTarget);
 
     const countButton = panel.querySelector('button[onclick="incrementTasbih()"]');
     const resetButton = panel.querySelector('button[onclick="resetTasbih()"]');

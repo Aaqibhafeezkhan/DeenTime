@@ -801,6 +801,13 @@ const CALCULATION_METHODS = ['MWL', 'ISNA', 'Egypt', 'Makkah', 'Karachi', 'Tehra
 const MADHABS = ['Standard', 'Hanafi'];
 const TIME_FORMATS = ['12h', '24h'];
 const THEMES = ['auto', 'light', 'dark'];
+const TASBIH_TARGET_MAX = 10000;
+
+// The target as a whole number from 1 to TASBIH_TARGET_MAX, or null for anything else.
+function parseTasbihTarget(value) {
+    const target = typeof value === 'string' && value.trim() ? Number(value) : value;
+    return Number.isInteger(target) && target >= 1 && target <= TASBIH_TARGET_MAX ? target : null;
+}
 
 function getDefaultSettings() {
     return { location: { lat: 21.4225, lng: 39.8262 }, calcMethod: 'MWL', madhab: 'Standard', notifications: false, timeFormat: '24h', theme: 'auto', tasbihTarget: 33, currentDhikr: 'SubhanAllah', locationName: 'Makkah, Saudi Arabia', timeZone: 'Asia/Riyadh', reminderLeadMinutes: 5, reminderPrayers: { fajr: true, dhuhr: true, asr: true, maghrib: true, isha: true } };
@@ -823,7 +830,7 @@ function normalizeSettings(saved) {
         notifications: source.notifications === true,
         timeFormat: TIME_FORMATS.includes(source.timeFormat) ? source.timeFormat : defaults.timeFormat,
         theme: THEMES.includes(source.theme) ? source.theme : defaults.theme,
-        tasbihTarget: [33, 99, 100].includes(Number(source.tasbihTarget)) ? Number(source.tasbihTarget) : defaults.tasbihTarget,
+        tasbihTarget: parseTasbihTarget(source.tasbihTarget) ?? defaults.tasbihTarget,
         currentDhikr: typeof source.currentDhikr === 'string' && source.currentDhikr.trim() ? source.currentDhikr : defaults.currentDhikr,
         locationName: typeof source.locationName === 'string' && source.locationName.trim() ? source.locationName : defaults.locationName,
         timeZone: isValidTimeZone(source.timeZone) ? source.timeZone : defaults.timeZone,

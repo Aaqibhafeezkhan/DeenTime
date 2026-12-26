@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const { parseTasbihTarget } = require('./support/script-core.js');
 
 const source = fs.readFileSync(path.join(__dirname, '..', 'phase7.js'), 'utf8');
 
@@ -48,6 +49,7 @@ elements.tasbihCount = countElement;
 const context = {
     console,
     navigator: {},
+    parseTasbihTarget,
     userSettings: { tasbihTarget: 33, currentDhikr: 'SubhanAllah' },
     saveSettings() {},
     document: {
