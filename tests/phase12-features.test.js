@@ -229,10 +229,10 @@ assert.equal(notificationsShown, shownBeforeLead + 1, 'lead reminder callback af
 assert.ok(timers.filter(timer => !timer.cleared).length > 0, 'lead stale callback must reschedule later reminders');
 context.userSettings.reminderLeadMinutes = 0;
 
- // Every supported lead time is offered in the settings, loads, imports, and schedules reminders at prayer time minus the lead.
-const leadSelect = /<select id="reminderLeadTime"[\\s\\S]*?<\\/select>/u.exec(fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8'))[0];
+// Every supported lead time is offered in the settings, loads, imports, and schedules reminders at prayer time minus the lead.
+const leadSelect = /<select id="reminderLeadTime"[\s\S]*?<\/select>/u.exec(fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8'))[0];
 assert.deepEqual(REMINDER_LEAD_MINUTES, [0, 5, 10, 15, 30, 60]);
-assert.deepEqual([...leadSelect.matchAll(/<option value="(\\d+)">/gu)].map(match => Number(match[1])), REMINDER_LEAD_MINUTES, 'the settings must offer exactly the supported lead times');
+assert.deepEqual([...leadSelect.matchAll(/<option value="(\d+)">/gu)].map(match => Number(match[1])), REMINDER_LEAD_MINUTES, 'the settings must offer exactly the supported lead times');
 assert.equal(normalizeSettings(null).reminderLeadMinutes, 5, 'the default lead time must stay at 5 minutes');
 for (const unsupported of [20, -5, 61, 7.5, 'soon']) {
     assert.equal(normalizeSettings({ reminderLeadMinutes: unsupported }).reminderLeadMinutes, 5, `the stored lead time ${unsupported} must fall back to the default`);
