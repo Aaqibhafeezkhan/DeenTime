@@ -70,7 +70,7 @@ function islamicToJulianDay(year, month, day) {
 function gregorianToHijri(date) {
     const parts = getGregorianDateParts(date);
     return julianDayToHijri(
-        gregorianDateToJulianDay(parts.year, parts.month, parts.day)
+        gregorianDateToJulianDay(parts.year, parts.month, parts.day) + userSettings.hijriAdjustment
     );
 }
 
@@ -216,6 +216,11 @@ function renderCalendar() {
         row.appendChild(cell);
     }
     if (firstHijri.month !== lastHijri.month && heading) heading.textContent = `${gregorianMonthNames[month]} ${year} · ${firstHijri.monthName}–${lastHijri.monthName} ${lastHijri.year} AH`;
+}
+
+function refreshHijriDates() {
+    updateCurrentTime();
+    renderCalendar();
 }
 
 function changeMonth(delta, focusDay = null) {

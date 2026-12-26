@@ -8,7 +8,7 @@ let phase8MidnightTimer = null;
 
 const phase8BackupGroups = {
     locationCalculation: ['location', 'locationName', 'timeZone', 'calcMethod', 'madhab', 'highLats', 'perPrayerMinuteAdjustments'],
-    appearance: ['timeFormat', 'theme'],
+    appearance: ['timeFormat', 'theme', 'hijriAdjustment'],
     tasbih: ['tasbihTarget', 'currentDhikr'],
     reminders: ['reminderLeadMinutes', 'reminderPrayers', 'quietHours']
 };
@@ -98,6 +98,10 @@ function phase8ValidateSettingsBackup(payload) {
     if (Object.hasOwn(source, 'madhab')) {
         if (!MADHABS.includes(source.madhab)) throw new Error('The backup contains an unsupported madhab.');
         next.madhab = source.madhab;
+    }
+    if (Object.hasOwn(source, 'hijriAdjustment')) {
+        if (!HIJRI_ADJUSTMENTS.includes(source.hijriAdjustment)) throw new Error('The backup contains an unsupported Hijri date adjustment.');
+        next.hijriAdjustment = source.hijriAdjustment;
     }
     if (Object.hasOwn(source, 'highLats')) {
         if (!HIGH_LATITUDE_METHODS.includes(source.highLats)) throw new Error('The backup contains an unsupported high-latitude adjustment method.');
@@ -217,6 +221,7 @@ function phase8ApplySettingsBackup(settings) {
         phase7ApplyTasbihState(tasbih);
     }
     calculatePrayerTimes();
+    if (typeof refreshHijriDates === 'function') refreshHijriDates();
     phase8SyncReminderControls();
     phase8SetBackupStatus('Settings backup imported successfully.');
     return true;
