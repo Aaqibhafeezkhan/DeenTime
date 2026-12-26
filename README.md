@@ -12,7 +12,7 @@ DeenTime is a lightweight, local-first Progressive Web App for prayer times and 
 - Gregorian/Hijri calendar presentation with timezone-aware date handling.
 - Digital Tasbih with persistent local state, selectable dhikr, and preset or custom counting targets.
 - Versioned local settings backup and restore with validation before applying changes.
-- Optional foreground prayer reminders for selected prayers and lead times.
+- Optional foreground prayer reminders for selected prayers, at prayer time or 5, 10, 15, 30, or 60 minutes before.
 - Monthly prayer timetable and a Fajr/Maghrib fasting summary.
 - Qibla compass calibration feedback with a stable-reading threshold and manual retry.
 - Searchable, accessible 99 Names of Allah content.
