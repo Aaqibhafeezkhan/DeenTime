@@ -100,7 +100,7 @@ const doc = {
 const context = {
     document: doc,
     Date: FixedDate,
-    userSettings: { timeZone: 'UTC' },
+    userSettings: { timeZone: 'UTC', hijriAdjustment: 0 },
     calendarOffset: 0
 };
 vm.createContext(context);

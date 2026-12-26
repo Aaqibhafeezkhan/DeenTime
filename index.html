@@ -279,6 +279,15 @@
                             <option value="Hanafi">Hanafi</option>
                         </select>
                     </div>
+                    <div>
+                        <label class="block text-sm text-gray-600 dark:text-gray-400 mb-2" for="hijriAdjustment">Hijri date adjustment</label>
+                        <select id="hijriAdjustment" aria-describedby="hijriAdjustmentNote" class="w-full p-3 rounded-lg border border-gray-200 dark:border-gray-600 dark:bg-gray-700 dark:text-white">
+                            <option value="-1">-1 day</option>
+                            <option value="0">No adjustment</option>
+                            <option value="1">+1 day</option>
+                        </select>
+                        <p id="hijriAdjustmentNote" class="mt-2 text-xs text-gray-500 dark:text-gray-400">Moves only the displayed Hijri date, to match the calendar you follow. This is your own display choice, not an authoritative calendar determination.</p>
+                    </div>
                     <div class="flex items-center justify-between">
                         <span class="text-sm text-gray-600 dark:text-gray-400">Browser notifications</span>
                         <label class="relative inline-flex items-center cursor-pointer">

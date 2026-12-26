@@ -56,6 +56,7 @@ const promptWordFor = {
     timeZone: /location/iu,
     calcMethod: /calculation method/iu,
     madhab: /madhab/iu,
+    hijriAdjustment: /Hijri date adjustment/u,
     notifications: /notifications off/iu,
     timeFormat: /time format/iu,
     theme: /theme/iu,
