@@ -1,7 +1,39 @@
 const CACHE_VERSION = 'deentime-v1.1.0';
 const CORE_CACHE = CACHE_VERSION + '-core';
 const RUNTIME_CACHE = CACHE_VERSION + '-runtime';
+const META_CACHE = CACHE_VERSION + '-meta';
 const BASE_URL = self.registration.scope;
+const UPDATED_AT_KEY = new URL('__deentime_updated_at__', BASE_URL).toString();
+let lastUpdatedAt = null;
+
+async function saveUpdatedAt(isoTimestamp) {
+    lastUpdatedAt = isoTimestamp;
+    try {
+        const cache = await caches.open(META_CACHE);
+        await cache.put(UPDATED_AT_KEY, new Response(JSON.stringify({ updatedAt: isoTimestamp }), {
+            headers: { 'Content-Type': 'application/json' }
+        }));
+    } catch (error) {
+        // Keep the in-memory timestamp if Cache Storage is unavailable.
+    }
+}
+
+async function loadUpdatedAt() {
+    if (lastUpdatedAt) return lastUpdatedAt;
+    try {
+        const cache = await caches.open(META_CACHE);
+        const response = await cache.match(UPDATED_AT_KEY);
+        if (!response) return null;
+        const payload = await response.json();
+        if (typeof payload?.updatedAt === 'string' && payload.updatedAt.trim()) {
+            lastUpdatedAt = payload.updatedAt;
+            return lastUpdatedAt;
+        }
+    } catch (error) {
+        return null;
+    }
+    return null;
+}
 // Bound optional external responses kept for offline use; core shell assets are separate.
 const RUNTIME_MAX_ENTRIES = 20;
 const RUNTIME_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
@@ -114,8 +146,9 @@ self.addEventListener('activate', event => {
             ))
             .then(() => pruneRuntimeCache().catch(() => {}))
             .then(() => self.clients.claim())
+            .then(() => saveUpdatedAt(new Date().toISOString()))
             .then(() => self.clients.matchAll({ type: 'window', includeUncontrolled: true }))
-            .then(clients => clients.forEach(client => client.postMessage({ type: 'DEENTIME_SW_UPDATED', version: CACHE_VERSION })))
+            .then(clients => clients.forEach(client => client.postMessage({ type: 'DEENTIME_SW_UPDATED', version: CACHE_VERSION, updatedAt: lastUpdatedAt })))
     );
 });
 
@@ -189,9 +222,15 @@ function isAppSaved() {
 self.addEventListener('message', event => {
     if (event.data?.type !== 'DEENTIME_GET_VERSION' || !event.source) return;
     event.waitUntil(
-        isAppSaved()
-            .catch(() => false)
-            .then(saved => event.source.postMessage({ type: 'DEENTIME_VERSION', version: CACHE_VERSION, saved }))
+        Promise.all([
+            isAppSaved().catch(() => false),
+            loadUpdatedAt().catch(() => null)
+        ]).then(([saved, updatedAt]) => event.source.postMessage({
+            type: 'DEENTIME_VERSION',
+            version: CACHE_VERSION,
+            saved,
+            ...(updatedAt ? { updatedAt } : {})
+        }))
     );
 });
 

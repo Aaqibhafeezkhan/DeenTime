@@ -508,7 +508,34 @@ function phase8CsvCell(value) {
     return /[",\r\n]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
 }
 
-function phase8BuildTimetableCsv(year, monthIndex) {
+function phase8GetCalculationContext() {
+    const location = userSettings.location;
+    const coords = location && Number.isFinite(location.lat) && Number.isFinite(location.lng)
+        ? `${Number(location.lat).toFixed(4)}, ${Number(location.lng).toFixed(4)}`
+        : (typeof formatCoordinates === 'function' ? formatCoordinates(location) : 'Location unavailable');
+    const locationName = userSettings.locationName || coords;
+    const highLats = userSettings.highLats || 'Default';
+    const offsets = phase8PrayerOrder.map(key => {
+        const raw = typeof getPrayerMinuteAdjustment === 'function'
+            ? getPrayerMinuteAdjustment(key)
+            : Number(userSettings.perPrayerMinuteAdjustments?.[key] || 0);
+        const value = Number.isInteger(raw) && raw >= -30 && raw <= 30 ? raw : 0;
+        const label = key.charAt(0).toUpperCase() + key.slice(1);
+        return `${label} ${value >= 0 ? '+' : ''}${value} min`;
+    }).join(', ');
+    return {
+        locationName,
+        coordinates: coords,
+        timeZone: userSettings.timeZone || 'UTC',
+        calcMethod: userSettings.calcMethod || 'MWL',
+        madhab: userSettings.madhab || 'Standard',
+        highLats,
+        offsets
+    };
+}
+
+function phase8BuildTimetableCsv(year, monthIndex, options = {}) {
+    const includeContext = Boolean(options && options.includeContext);
     const rows = phase8GetTimetableRows(year, monthIndex);
     const header = ['Date', 'Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'];
     const lines = [header].concat(rows.map(row => [
@@ -585,7 +612,16 @@ function phase8BuildPrayerTimesIcs(startDate, endDate) {
                 'DTSTART:' + phase8IcsUtc(at),
                 'DTEND:' + phase8IcsUtc(new Date(at.getTime() + 60000)),
                 'SUMMARY:' + phase8EscapeIcs(prayerNames[key].name + ' prayer'),
-                'DESCRIPTION:' + phase8EscapeIcs('Calculated using ' + userSettings.calcMethod + ', ' + userSettings.madhab + '. Location: ' + (userSettings.locationName || formatCoordinates(userSettings.location)) + '. Time zone: ' + userSettings.timeZone + '.'),
+                'DESCRIPTION:' + phase8EscapeIcs((() => {
+                    const ctx = phase8GetCalculationContext();
+                    return 'Calculated using ' + ctx.calcMethod
+                        + ', ' + ctx.madhab
+                        + ', high-latitude policy: ' + ctx.highLats
+                        + '. Adjustments: ' + ctx.offsets
+                        + '. Location: ' + ctx.locationName
+                        + ' (' + ctx.coordinates + ')'
+                        + '. Time zone: ' + ctx.timeZone + '.';
+                })()),
                 'END:VEVENT'
             ].map(phase8FoldIcsLine).join('\r\n'));
         }
@@ -691,7 +727,8 @@ function phase8ExportTimetableCsv() {
     let url = '';
     let link = null;
     try {
-        const blob = new Blob([phase8BuildTimetableCsv(year, monthIndex)], { type: 'text/csv;charset=utf-8' });
+        const includeContext = Boolean(document.getElementById('exportTimetableIncludeContext')?.checked);
+        const blob = new Blob([phase8BuildTimetableCsv(year, monthIndex, { includeContext })], { type: 'text/csv;charset=utf-8' });
         url = URL.createObjectURL(blob);
         link = document.createElement('a');
         link.href = url;
@@ -756,8 +793,16 @@ function phase8RenderTimetable() {
     const monthInput = document.getElementById('prayerTimetableMonth');
     if (monthInput) monthInput.value = String(year).padStart(4, '0') + '-' + String(month + 1).padStart(2, '0');
     heading.textContent = new Intl.DateTimeFormat('en-US', { month: 'long', timeZone: 'UTC' }).format(anchor) + ' ' + year + ' prayer timetable';
-    if (location) location.textContent = (userSettings.locationName || formatCoordinates(userSettings.location))
-        + ' · ' + userSettings.timeZone + ' · ' + userSettings.calcMethod + ' · ' + userSettings.madhab;
+    if (location) {
+        const ctx = phase8GetCalculationContext();
+        location.textContent = ctx.locationName
+            + ' (' + ctx.coordinates + ')'
+            + ' · ' + ctx.timeZone
+            + ' · ' + ctx.calcMethod
+            + ' · ' + ctx.madhab
+            + ' · High-lat: ' + ctx.highLats
+            + ' · Offsets: ' + ctx.offsets;
+    }
 
     container.innerHTML = '';
     const table = document.createElement('table');
