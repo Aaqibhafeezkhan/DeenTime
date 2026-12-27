@@ -42,9 +42,26 @@ function createFocusable() {
     return element;
 }
 
+// Read the focusable controls straight from the real dialog markup in index.html.
+const indexHtml = fs.readFileSync('index.html', 'utf8');
+const dialogMarkup = indexHtml.match(/<dialog id="nameDetailDialog"[\s\S]*?<\/dialog>/u);
+assert.ok(dialogMarkup, 'nameDetailDialog is missing from index.html');
+const markupControlIds = [...dialogMarkup[0].matchAll(/<(?:button|a|input|select|textarea)\b([^>]*)>/gu)]
+    .map(match => match[1].match(/\bid="([^"]+)"/u)?.[1] ?? '');
+assert.deepEqual(markupControlIds, ['closeNameDialog'], 'nameDetailDialog should contain only the Close button as a focusable control');
+
+const focusableSelector = 'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
+
 function createContext(dialog) {
     const text = () => ({ textContent: '' });
     const closeButton = createFocusable();
+    // A disabled control matches the selector but must be skipped by the focus trap.
+    const disabledButton = createFocusable();
+    disabledButton.disabled = true;
+    dialog.querySelectorAll = selector => {
+        assert.equal(selector, focusableSelector, 'the focus trap should query the focusable selector');
+        return [closeButton, disabledButton];
+    };
     const elements = {
         nameDetailDialog: dialog,
         nameDetailNumber: text(),
@@ -55,14 +72,17 @@ function createContext(dialog) {
     };
     const context = { document: { activeElement: null, getElementById: id => elements[id] ?? null } };
     vm.createContext(context);
-    const functions = ['openNameDetails', 'closeNameDetails', 'handleNameDialogKeydown', 'setupNameDialog'].map(extract);
+    // getNameDialogFocusables only exists once the fallback focus trap is implemented; without it, the Tab checks below fail on their own assertion.
+    const functions = ['openNameDetails', 'closeNameDetails', 'getNameDialogFocusables', 'handleNameDialogKeydown', 'setupNameDialog']
+        .filter(name => name !== 'getNameDialogFocusables' || source.includes('function getNameDialogFocusables('))
+        .map(extract);
     vm.runInContext([triggerState[0], ...functions].join('\n'), context);
     vm.runInContext('setupNameDialog()', context);
-    return { context, closeButton };
+    return { context, closeButton, disabledButton };
 }
 
-function pressKey(dialog, key) {
-    const event = { key, defaultPrevented: false, preventDefault() { event.defaultPrevented = true; } };
+function pressKey(dialog, key, shiftKey = false) {
+    const event = { key, shiftKey, defaultPrevented: false, preventDefault() { event.defaultPrevented = true; } };
     dialog.listeners.filter(entry => entry.type === 'keydown').forEach(entry => entry.listener(event));
     return event;
 }
@@ -72,7 +92,7 @@ const name = { number: 1, ar: 'الرحمن', en: 'Ar-Rahman', meaning: 'The Ben
 for (const native of [true, false]) {
     const label = native ? 'native dialog' : 'fallback dialog';
     const dialog = createDialog({ native });
-    const { context, closeButton } = createContext(dialog);
+    const { context, closeButton, disabledButton } = createContext(dialog);
     const nameButton = createFocusable();
     const open = () => vm.runInContext('openNameDetails(name, nameButton)', Object.assign(context, { name, nameButton }));
     // The native <dialog> restores focus itself; the fallback has to return it by hand.
@@ -90,6 +110,19 @@ for (const native of [true, false]) {
     const other = pressKey(dialog, 'Enter');
     assert.equal(dialog.isVisible(), true, `${label}: other keys should not close the dialog`);
     assert.equal(other.defaultPrevented, false, `${label}: other keys should keep their default behavior`);
+
+    if (!native) {
+        // The fallback has no browser focus trap, so Tab and Shift+Tab must wrap inside the dialog.
+        const tab = pressKey(dialog, 'Tab');
+        assert.equal(tab.defaultPrevented, true, 'fallback dialog: Tab should be kept inside the dialog');
+        assert.equal(closeButton.focusCount, 2, 'fallback dialog: Tab should wrap focus to the Close button');
+        const shiftTab = pressKey(dialog, 'Tab', true);
+        assert.equal(shiftTab.defaultPrevented, true, 'fallback dialog: Shift+Tab should be kept inside the dialog');
+        assert.equal(closeButton.focusCount, 3, 'fallback dialog: Shift+Tab should wrap focus to the Close button');
+        assert.equal(disabledButton.focusCount, 0, 'fallback dialog: disabled controls should be skipped by the focus trap');
+    } else {
+        assert.equal(pressKey(dialog, 'Tab').defaultPrevented, false, 'native dialog: Tab should keep the browser focus trap');
+    }
 
     const escape = pressKey(dialog, 'Escape');
     assert.equal(dialog.isVisible(), false, `${label}: Escape should close the dialog`);
