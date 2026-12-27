@@ -80,4 +80,84 @@ for (const { name, method, date, coords, timezone, expected } of referenceCases)
     }
 }
 
+// High-latitude seasonal fixtures and twilight boundary coverage (issue #160).
+// Exercises the bundled PrayTimes engine directly without modifying defaults or formulas.
+const highLatPolicies = ['OneSeventh', 'AngleBased', 'NightMiddle'];
+const highLatCases = [
+    { name: 'London', coords: [51.5074, -0.1278], summerTz: 1, winterTz: 0 },
+    { name: 'Oslo', coords: [59.9139, 10.7522], summerTz: 2, winterTz: 1 },
+    { name: 'Reykjavik', coords: [64.1466, -21.9426], summerTz: 0, winterTz: 0 }
+];
+
+function calcWithPolicy(method, date, coords, timezone, highLats, format = 'Float') {
+    const calculator = new context.PrayTimes(method);
+    calculator.adjust({ asrMethod: 1, highLats });
+    return calculator.getTimes(date, coords, timezone, 0, format);
+}
+
+for (const city of highLatCases) {
+    // Summer solstice: without a policy, MWL twilight never reaches -18°/-17° so Fajr/Isha are NaN.
+    const summerNone = calcWithPolicy('MWL', [2026, 6, 21], city.coords, city.summerTz, '');
+    assert.ok(Number.isNaN(summerNone.fajr), `${city.name} summer MWL Fajr without policy should be NaN`);
+    assert.ok(Number.isNaN(summerNone.isha), `${city.name} summer MWL Isha without policy should be NaN`);
+
+    const summerByPolicy = {};
+    for (const policy of highLatPolicies) {
+        const raw = calcWithPolicy('MWL', [2026, 6, 21], city.coords, city.summerTz, policy, 'Float');
+        summerByPolicy[policy] = raw;
+        for (const key of ['fajr', 'sunrise', 'dhuhr', 'asr', 'sunset', 'maghrib', 'isha']) {
+            assert.ok(Number.isFinite(raw[key]), `${city.name} summer ${policy} ${key} should be finite`);
+        }
+        assert.ok(raw.fajr < raw.sunrise, `${city.name} summer ${policy} Fajr should precede sunrise`);
+        assert.ok(raw.sunrise < raw.dhuhr, `${city.name} summer ${policy} sunrise should precede Dhuhr`);
+        assert.ok(raw.dhuhr < raw.asr, `${city.name} summer ${policy} Dhuhr should precede Asr`);
+        assert.ok(raw.asr < raw.sunset, `${city.name} summer ${policy} Asr should precede sunset`);
+        assert.ok(raw.sunset <= raw.isha, `${city.name} summer ${policy} sunset should not follow Isha`);
+
+        const formatted24 = calcWithPolicy('MWL', [2026, 6, 21], city.coords, city.summerTz, policy, '24h');
+        for (const key of ['fajr', 'sunrise', 'dhuhr', 'asr', 'sunset', 'maghrib', 'isha']) {
+            assert.match(formatted24[key], /^\d{2}:\d{2}$/, `${city.name} summer ${policy} ${key} should format as 24h HH:MM`);
+        }
+    }
+
+    // For MWL (fajr 18°, isha 17°), portion factors satisfy 1/7 < 17/60 < 18/60 < 1/2,
+    // so OneSeventh stays closest to sunrise/sunset, AngleBased in the middle, NightMiddle farthest.
+    const fajrOffset = policy => summerByPolicy[policy].sunrise - summerByPolicy[policy].fajr;
+    const ishaOffset = policy => summerByPolicy[policy].isha - summerByPolicy[policy].sunset;
+    assert.ok(
+        fajrOffset('OneSeventh') < fajrOffset('AngleBased') && fajrOffset('AngleBased') < fajrOffset('NightMiddle'),
+        `${city.name} summer Fajr offset order should be OneSeventh < AngleBased < NightMiddle`
+    );
+    assert.ok(
+        ishaOffset('OneSeventh') < ishaOffset('AngleBased') && ishaOffset('AngleBased') < ishaOffset('NightMiddle'),
+        `${city.name} summer Isha offset order should be OneSeventh < AngleBased < NightMiddle`
+    );
+
+    // Winter solstice: all supported policies return finite, ordered, in-day times across MWL/ISNA/Egypt.
+    for (const method of ['MWL', 'ISNA', 'Egypt']) {
+        for (const policy of highLatPolicies) {
+            const winter = calcWithPolicy(method, [2026, 12, 21], city.coords, city.winterTz, policy, 'Float');
+            assertFiniteTimes(winter);
+            assert.ok(
+                winter.fajr < winter.sunrise && winter.sunrise < winter.dhuhr && winter.dhuhr < winter.asr && winter.asr < winter.sunset && winter.sunset <= winter.isha,
+                `${city.name} winter ${method} ${policy} prayer times should stay ordered`
+            );
+        }
+    }
+}
+
+// Twilight boundary: verify different method angles produce distinct AngleBased results.
+const londonAngleMwl = calcWithPolicy('MWL', [2026, 6, 21], [51.5074, -0.1278], 1, 'AngleBased');
+const londonAngleIsna = calcWithPolicy('ISNA', [2026, 6, 21], [51.5074, -0.1278], 1, 'AngleBased');
+assert.notEqual(londonAngleMwl.fajr, londonAngleIsna.fajr, 'AngleBased Fajr should reflect the method angle (18° vs 15°)');
+assert.ok(londonAngleIsna.fajr > londonAngleMwl.fajr, 'Smaller ISNA Fajr angle should stay closer to sunrise than MWL');
+
+// Polar boundary (Tromsø, ~69.65°N): during midnight sun sunrise/sunset are NaN, so high-lat policies do not fabricate them.
+for (const policy of highLatPolicies) {
+    const midnightSun = calcWithPolicy('MWL', [2026, 6, 21], [69.6492, 18.9553], 2, policy, 'Float');
+    assert.ok(Number.isNaN(midnightSun.sunrise), `Tromsø summer ${policy} sunrise should remain NaN`);
+    assert.ok(Number.isNaN(midnightSun.sunset), `Tromsø summer ${policy} sunset should remain NaN`);
+    assert.ok(Number.isFinite(midnightSun.dhuhr) && Number.isFinite(midnightSun.asr), `Tromsø summer ${policy} solar noon/Asr remain finite`);
+}
+
 console.log('DeenTime prayer-time regression tests passed.');
