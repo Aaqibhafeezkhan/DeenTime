@@ -994,8 +994,23 @@ function normalizeSettings(saved) {
     };
 }
 
+function updateSettingsStorageStatus(saved) {
+    const status = document.getElementById('settingsStorageStatus');
+    if (!status) return;
+    if (saved) {
+        status.textContent = '';
+        status.classList?.add('hidden');
+        return;
+    }
+    const message = 'Preferences could not be saved in this browser. Your changes are active for this session only.';
+    if (status.textContent !== message) status.textContent = message;
+    status.classList?.remove('hidden');
+}
+
 function saveSettings() {
-    safeStorageSet(SETTINGS_STORAGE_KEY, JSON.stringify(userSettings));
+    const saved = safeStorageSet(SETTINGS_STORAGE_KEY, JSON.stringify(userSettings));
+    updateSettingsStorageStatus(saved);
+    return saved;
 }
 
 function loadSettings() {
