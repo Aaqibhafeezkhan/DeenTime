@@ -78,9 +78,21 @@ assert.equal(vm.runInContext('tasbihCount', context), 2, 'Tasbih count should ad
 assert.equal(countElement.textContent, '2', 'Tasbih display should show the in-memory count when storage writes throw');
 assert.equal(context.userSettings.tasbihTarget, 99, 'Tasbih target should change in memory when storage writes throw');
 assert.equal(elements.tasbihStatus.textContent, 'SubhanAllah: 2 of 99', 'The status should reflect count and target changes');
+assert.equal(elements.tasbihPersistenceWarning.attributes.role, 'alert', 'Persistence warning should use alert role');
+assert.equal(elements.tasbihPersistenceWarning.attributes['aria-live'], 'assertive', 'Persistence warning should be announced');
+assert.match(elements.tasbihPersistenceWarning.textContent, /Could not save/i, 'Persistence warning should report write failures');
 
 vm.runInContext('resetTasbih();', context);
 assert.equal(vm.runInContext('tasbihCount', context), 0, 'Tasbih reset should work when storage writes throw');
 assert.equal(countElement.textContent, '0', 'Tasbih display should reset when storage writes throw');
+assert.match(elements.tasbihPersistenceWarning.textContent, /Could not save/i, 'Warning should remain while writes keep failing');
+
+// Recovery: once localStorage writes succeed again, clear the warning.
+const stored = {};
+context.localStorage.setItem = (key, value) => { stored[key] = value; };
+vm.runInContext('incrementTasbih();', context);
+assert.equal(vm.runInContext('tasbihCount', context), 1, 'Tasbih count should continue working after storage recovers');
+assert.equal(elements.tasbihPersistenceWarning.textContent, '', 'Warning should clear after a successful write');
+assert.equal(JSON.parse(stored.deenTimeTasbihState).count, 1, 'Recovered write should persist the latest count');
 
 console.log('Phase 7 Tasbih storage failure tests passed');
