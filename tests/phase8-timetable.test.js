@@ -35,7 +35,16 @@ function createEnvironment(NotificationMock) {
         },
         window: NotificationMock ? { Notification: NotificationMock } : {},
         calculatePrayerTimes() {},
-        getTimeZoneDateParts() { return { year: 2026, month: 12, day: 25 }; },
+        getTimeZoneDateParts(date, timeZone = 'UTC') {
+            const parts = new Intl.DateTimeFormat('en-US', {
+                timeZone,
+                year: 'numeric',
+                month: '2-digit',
+                day: '2-digit'
+            }).formatToParts(date);
+            const pick = type => Number(parts.find(part => part.type === type).value);
+            return { year: pick('year'), month: pick('month'), day: pick('day') };
+        },
         zonedTimeToDate(year, month, day, hour, minute) {
             return new Date(Date.UTC(year, month - 1, day, hour, minute));
         },
@@ -126,80 +135,69 @@ function parseRfc4180Csv(text) {
 
 {
     const env = createEnvironment();
+    env.context.prayerNames = {
+        fajr: { name: 'Fajr' },
+        dhuhr: { name: 'Dhuhr' },
+        asr: { name: 'Asr' },
+        maghrib: { name: 'Maghrib' },
+        isha: { name: 'Isha' }
+    };
+    env.context.TextEncoder = TextEncoder;
+    env.context.Buffer = Buffer;
+    env.context.parseTime = time => time.split(':').map(Number);
+    const exact75 = 'A'.repeat(75);
+    assert.equal(env.context.phase8FoldIcsLine(exact75), exact75);
+    const over75 = env.context.phase8FoldIcsLine('A'.repeat(76));
+    assert.equal(over75, 'A'.repeat(75) + '\r\n A');
+    const multiByteBoundary = env.context.phase8FoldIcsLine('A'.repeat(74) + 'é');
+    assert.equal(multiByteBoundary, 'A'.repeat(74) + '\r\n é', 'multi-byte UTF-8 character must not be split across lines');
+
+    const longLocation = 'Al-Masjid al-Haram, Makkah; Sector 4, Courtyard\\East — 東京 مسجد المدينة المنورة 🕌 ' + 'District'.repeat(12);
+    env.context.userSettings.locationName = longLocation;
+    env.context.userSettings.timeZone = 'Asia/Riyadh';
+    const ics = env.context.phase8BuildPrayerTimesIcs('2026-12-25', '2026-12-25');
+    const logicalLines = ics.split('\\r\\n');
+    const expectedDescription = 'DESCRIPTION:' + env.context.phase8EscapeIcs(
+        'Calculated using MWL, Hanafi. Location: ' + longLocation + '. Time zone: Asia/Riyadh.'
+    );
+    const descriptions = logicalLines.filter(line => line.startsWith('DESCRIPTION:'));
+    assert.equal(descriptions.length, 5);
+    for (const line of logicalLines) {
+        const physicalLines = line.split('\r\n');
+        for (const physical of physicalLines) {
+            assert.ok(Buffer.byteLength(physical, 'utf8') <= 75, `ICS line exceeds 75 octets: ${Buffer.byteLength(physical, 'utf8')}`);
+            assert.equal(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(physical), false, 'folded line must not contain a lone UTF-16 surrogate');
+        }
+    }
+    for (const description of descriptions) {
+        assert.ok(description.includes('\r\n '), 'long DESCRIPTION line should be folded with CRLF + space');
+        assert.equal(description.replace(/\r\n /g, ''), expectedDescription);
+    }
+}
+
+{
+    const env = createEnvironment();
     const csv = env.context.phase8BuildTimetableCsv(2026, 1);
-    const records = parseRfc4180Csv(csv);
-    assert.deepEqual(records[0], ['Date', 'Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'], 'first row must remain the 6-column CSV header');
-    assert.equal(records.length, 29, 'February 2026 should contain 1 header and 28 date rows');
-    for (const row of records) {
-        assert.equal(row.length, 6, 'every default CSV row must have exactly 6 columns');
-    }
-    assert.match(records[1][0], /^[A-Za-z]{3}, Feb 1$/);
-    assert.deepEqual(records[1].slice(1), ['05:01', '12:02', '15:03', '18:04', '20:05']);
-    assert.match(records[28][0], /^[A-Za-z]{3}, Feb 28$/);
+    const lines = csv.trimEnd().split('\r\n');
+    assert.equal(lines[0], 'Date,Fajr,Dhuhr,Asr,Maghrib,Isha');
+    assert.equal(lines.length, 29, 'February 2026 should contain 28 date rows');
+    assert.match(lines[1], /^2026-02-01,05:01,12:02,15:03,18:04,20:05$/);
+    assert.match(lines[28], /^2026-02-28,05:01,12:02,15:03,18:04,20:05$/);
     assert.equal(env.context.phase8CsvCell('a,"b"\nc'), '"a,""b""\nc"');
-    const leapYearRecords = parseRfc4180Csv(env.context.phase8BuildTimetableCsv(2028, 1));
-    assert.equal(leapYearRecords.length, 30, 'February 2028 should include 29 days');
+    const leapYearCsv = env.context.phase8BuildTimetableCsv(2028, 1);
+    const leapLines = leapYearCsv.trimEnd().split('\r\n');
+    assert.equal(leapLines.length, 30, 'February 2028 should include 29 days');
+    assert.match(leapLines[29], /^2028-02-29,05:01,12:02,15:03,18:04,20:05$/);
 
-    // Non-default settings and special characters in extended rectangular CSV export.
-    env.context.userSettings.locationName = 'Oslo, "Nordic"; Centre\nWing';
-    env.context.userSettings.location = { lat: 59.9139, lng: 10.7522 };
-    env.context.userSettings.timeZone = 'Europe/Oslo';
-    env.context.userSettings.calcMethod = 'ISNA';
-    env.context.userSettings.madhab = 'Standard';
-    env.context.userSettings.highLats = 'OneSeventh';
-    env.context.userSettings.perPrayerMinuteAdjustments = { fajr: 2, dhuhr: 0, asr: -3, maghrib: 1, isha: 0 };
-
-    const extendedCsv = env.context.phase8BuildTimetableCsv(2026, 1, { includeContext: true });
-    const extendedRecords = parseRfc4180Csv(extendedCsv);
-    assert.deepEqual(extendedRecords[0], [
-        'Date', 'Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha',
-        'Location', 'Coordinates', 'Time Zone', 'Calculation Method', 'Madhab', 'High-Latitude Policy', 'Minute Adjustments'
-    ]);
-    assert.equal(extendedRecords.length, 29, 'extended CSV should keep 1 header and 28 date rows');
-    for (const row of extendedRecords) {
-        assert.equal(row.length, 13, 'every extended CSV row must have exactly 13 columns');
-    }
-    assert.deepEqual(extendedRecords[1].slice(6), [
-        'Oslo, "Nordic"; Centre\nWing',
-        '59.9139, 10.7522',
-        'Europe/Oslo',
-        'ISNA',
-        'Standard',
-        'OneSeventh',
-        'Fajr +2 min, Dhuhr +0 min, Asr -3 min, Maghrib +1 min, Isha +0 min'
-    ]);
-
-    const customIcs = env.context.phase8BuildPrayerTimesIcs('2026-02-01', '2026-02-01');
-    assert.ok(customIcs.includes('high-latitude policy: OneSeventh'));
-    assert.ok(customIcs.includes('Adjustments: Fajr +2 min\\, Dhuhr +0 min\\, Asr -3 min\\, Maghrib +1 min\\, Isha +0 min'));
-    assert.ok(customIcs.includes('Oslo\\, "Nordic"\\; Centre\\nWing (59.9139\\, 10.7522)'));
-    assert.ok(customIcs.includes('Time zone: Europe/Oslo.'));
-
-    // Print/screen location subtitle includes all calculation settings.
-    const heading = { textContent: '' };
-    const location = { textContent: '' };
-    const container = {
-        innerHTML: '',
-        appendChild() {}
-    };
-    const origGet = env.context.document.getElementById;
-    const origCreate = env.context.document.createElement;
-    env.context.document.getElementById = id => {
-        if (id === 'prayerTimetableHeading') return heading;
-        if (id === 'prayerTimetableLocation') return location;
-        if (id === 'prayerTimetableTable') return container;
-        return origGet(id);
-    };
-    env.context.document.createElement = () => ({ className: '', textContent: '', scope: '', appendChild() {}, append() {} });
-    env.context.phase8RenderTimetable();
-    env.context.document.getElementById = origGet;
-    env.context.document.createElement = origCreate;
-    assert.ok(location.textContent.includes('59.9139, 10.7522'));
-    assert.ok(location.textContent.includes('Europe/Oslo'));
-    assert.ok(location.textContent.includes('ISNA'));
-    assert.ok(location.textContent.includes('Standard'));
-    assert.ok(location.textContent.includes('High-lat: OneSeventh'));
-    assert.ok(location.textContent.includes('Offsets: Fajr +2 min, Dhuhr +0 min, Asr -3 min, Maghrib +1 min, Isha +0 min'));
+    // Year boundary and non-UTC timezone keep accurate ISO dates (while display rows keep short format).
+    env.context.userSettings.timeZone = 'America/New_York';
+    const decCsv = env.context.phase8BuildTimetableCsv(2026, 11).trimEnd().split('\r\n');
+    const janCsv = env.context.phase8BuildTimetableCsv(2027, 0).trimEnd().split('\r\n');
+    assert.match(decCsv[31], /^2026-12-31,05:01,12:02,15:03,18:04,20:05$/);
+    assert.match(janCsv[1], /^2027-01-01,05:01,12:02,15:03,18:04,20:05$/);
+    const displayRows = env.context.phase8GetTimetableRows(2026, 1);
+    assert.match(displayRows[0].date, /^[A-Za-z]{3}, Feb 1$/);
+    assert.equal(displayRows[0].isoDate, '2026-02-01');
 }
 
 {

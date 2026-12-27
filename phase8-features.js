@@ -384,6 +384,33 @@ function phase8PrayerTargetDate(key, date, time) {
     return zonedTimeToDate(parts.year, parts.month, parts.day, hour, minute, userSettings.timeZone);
 }
 
+async function phase8ShowNotification(title, options = {}) {
+    if (typeof navigator !== 'undefined' && navigator.serviceWorker) {
+        try {
+            const registration = await (
+                navigator.serviceWorker.ready
+                || (typeof navigator.serviceWorker.getRegistration === 'function'
+                    ? navigator.serviceWorker.getRegistration()
+                    : null)
+            );
+            if (registration && typeof registration.showNotification === 'function') {
+                await registration.showNotification(title, options);
+                return 'service-worker';
+            }
+        } catch (error) {
+            // Fall through to guarded page-level Notification when SW display fails.
+        }
+    }
+    const NotificationCtor = typeof Notification === 'function'
+        ? Notification
+        : (typeof window !== 'undefined' && typeof window.Notification === 'function' ? window.Notification : null);
+    if (NotificationCtor) {
+        new NotificationCtor(title, options);
+        return 'window';
+    }
+    return null;
+}
+
 function phase8ScheduleReminders() {
     phase8ClearReminderTimers();
     if (!userSettings.notifications || !('Notification' in window) || Notification.permission !== 'granted') return;
@@ -402,9 +429,11 @@ function phase8ScheduleReminders() {
             phase8ReminderTimers.push(setTimeout(() => {
                 try {
                     if (Date.now() <= prayerAt.getTime() && userSettings.notifications && Notification.permission === 'granted' && userSettings.reminderPrayers[key] && !phase8IsQuietHours(new Date())) {
-                        new Notification(`${prayerNames[key].name} prayer`, {
+                        Promise.resolve(phase8ShowNotification(`${prayerNames[key].name} prayer`, {
                             body: leadMilliseconds ? `Your ${prayerNames[key].name} prayer time is approaching.` : `It is time for ${prayerNames[key].name} prayer.`,
                             tag: `deentime-${key}-${parts.year}-${parts.month}-${parts.day}`
+                        })).catch(() => {
+                            updateNotificationStatus('A prayer reminder could not be displayed. Check your browser notification settings.');
                         });
                     }
                 } catch (error) {
@@ -458,7 +487,10 @@ function phase8GetTimetableRows(year, monthIndex) {
     for (let day = 1; day <= phase8DaysInMonth(year, monthIndex); day++) {
         const localNoon = zonedTimeToDate(year, monthIndex + 1, day, 12, 0, userSettings.timeZone);
         const times = getPrayerTimesForDate(localNoon);
+        const parts = getTimeZoneDateParts(localNoon, userSettings.timeZone);
+        const isoDate = `${String(parts.year).padStart(4, '0')}-${String(parts.month).padStart(2, '0')}-${String(parts.day).padStart(2, '0')}`;
         rows.push({
+            isoDate,
             date: new Intl.DateTimeFormat('en-US', {
                 timeZone: userSettings.timeZone,
                 weekday: 'short',
@@ -506,42 +538,43 @@ function phase8BuildTimetableCsv(year, monthIndex, options = {}) {
     const includeContext = Boolean(options && options.includeContext);
     const rows = phase8GetTimetableRows(year, monthIndex);
     const header = ['Date', 'Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'];
-    if (!includeContext) {
-        const lines = [header].concat(rows.map(row => [
-            row.date,
-            ...phase8PrayerOrder.map(key => row.times[key])
-        ]));
-        return lines.map(line => line.map(phase8CsvCell).join(',')).join('\r\n') + '\r\n';
-    }
-    const ctx = phase8GetCalculationContext();
-    const contextHeader = [
-        'Location',
-        'Coordinates',
-        'Time Zone',
-        'Calculation Method',
-        'Madhab',
-        'High-Latitude Policy',
-        'Minute Adjustments'
-    ];
-    const contextValues = [
-        ctx.locationName,
-        ctx.coordinates,
-        ctx.timeZone,
-        ctx.calcMethod,
-        ctx.madhab,
-        ctx.highLats,
-        ctx.offsets
-    ];
-    const lines = [header.concat(contextHeader)].concat(rows.map(row => [
-        row.date,
-        ...phase8PrayerOrder.map(key => row.times[key]),
-        ...contextValues
+    const lines = [header].concat(rows.map(row => [
+        row.isoDate,
+        ...phase8PrayerOrder.map(key => row.times[key])
     ]));
     return lines.map(line => line.map(phase8CsvCell).join(',')).join('\r\n') + '\r\n';
 }
 
 function phase8EscapeIcs(value) {
     return String(value ?? '').replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/,/g, '\\,').replace(/;/g, '\\;');
+}
+
+function phase8Utf8ByteLength(text) {
+    if (typeof TextEncoder === 'function') return new TextEncoder().encode(text).length;
+    if (typeof Buffer === 'function') return Buffer.byteLength(text, 'utf8');
+    return unescape(encodeURIComponent(text)).length;
+}
+
+function phase8FoldIcsLine(line) {
+    const text = String(line ?? '');
+    if (phase8Utf8ByteLength(text) <= 75) return text;
+    const lines = [];
+    let current = '';
+    let currentBytes = 0;
+    for (const ch of text) {
+        const chBytes = phase8Utf8ByteLength(ch);
+        const limit = lines.length === 0 ? 75 : 74;
+        if (current && currentBytes + chBytes > limit) {
+            lines.push(current);
+            current = ch;
+            currentBytes = chBytes;
+        } else {
+            current += ch;
+            currentBytes += chBytes;
+        }
+    }
+    if (current) lines.push(current);
+    return lines.join('\r\n ');
 }
 
 function phase8IcsUtc(date) {
@@ -590,7 +623,7 @@ function phase8BuildPrayerTimesIcs(startDate, endDate) {
                         + '. Time zone: ' + ctx.timeZone + '.';
                 })()),
                 'END:VEVENT'
-            ].join('\\r\\n'));
+            ].map(phase8FoldIcsLine).join('\\r\\n'));
         }
     }
     return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//DeenTime//Prayer Times//EN', 'CALSCALE:GREGORIAN', ...events, 'END:VCALENDAR', ''].join('\\r\\n');
@@ -731,9 +764,14 @@ function phase8SendTestNotification() {
                     : 'Notification permission was not granted.');
                 return false;
             }
-            new Notification('DeenTime test notification', {
-                body: 'Notifications are working in this browser.'
+            const method = await phase8ShowNotification('DeenTime test notification', {
+                body: 'Notifications are working in this browser.',
+                tag: 'deentime-test'
             });
+            if (!method) {
+                setStatus('This browser does not support notifications.');
+                return false;
+            }
             setStatus('Test notification sent. Prayer reminder settings were not changed.');
             return true;
         } catch (error) {

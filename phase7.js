@@ -91,9 +91,30 @@ function phase7SetTargetMessage(text) {
     document.getElementById('tasbihCustomTarget')?.setAttribute('aria-invalid', String(Boolean(text)));
 }
 
+function phase7SetPersistenceWarning(failed) {
+    let warning = document.getElementById('tasbihPersistenceWarning');
+    if (failed && !warning) {
+        const panel = document.getElementById('tasbihPanel');
+        const container = panel?.querySelector('.text-center');
+        if (container) {
+            warning = document.createElement('p');
+            warning.id = 'tasbihPersistenceWarning';
+            warning.className = 'text-center text-xs text-amber-700 dark:text-amber-300 mt-2';
+            warning.setAttribute('role', 'alert');
+            warning.setAttribute('aria-live', 'assertive');
+            container.appendChild(warning);
+        }
+    }
+    if (!warning) return;
+    warning.textContent = failed
+        ? 'Could not save Tasbih progress locally. Changes stay active until you reload.'
+        : '';
+}
+
 function phase7PersistTasbihState(state, keepTypedTarget) {
-    phase7WriteTasbihState(state);
+    const saved = phase7WriteTasbihState(state);
     phase7ApplyTasbihState(state, keepTypedTarget);
+    phase7SetPersistenceWarning(!saved);
     if (typeof saveSettings === 'function') saveSettings();
 }
 
