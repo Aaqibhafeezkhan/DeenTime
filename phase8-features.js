@@ -490,6 +490,34 @@ function phase8EscapeIcs(value) {
     return String(value ?? '').replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/,/g, '\\,').replace(/;/g, '\\;');
 }
 
+function phase8Utf8ByteLength(text) {
+    if (typeof TextEncoder === 'function') return new TextEncoder().encode(text).length;
+    if (typeof Buffer === 'function') return Buffer.byteLength(text, 'utf8');
+    return unescape(encodeURIComponent(text)).length;
+}
+
+function phase8FoldIcsLine(line) {
+    const text = String(line ?? '');
+    if (phase8Utf8ByteLength(text) <= 75) return text;
+    const lines = [];
+    let current = '';
+    let currentBytes = 0;
+    for (const ch of text) {
+        const chBytes = phase8Utf8ByteLength(ch);
+        const limit = lines.length === 0 ? 75 : 74;
+        if (current && currentBytes + chBytes > limit) {
+            lines.push(current);
+            current = ch;
+            currentBytes = chBytes;
+        } else {
+            current += ch;
+            currentBytes += chBytes;
+        }
+    }
+    if (current) lines.push(current);
+    return lines.join('\r\n ');
+}
+
 function phase8IcsUtc(date) {
     return date.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
 }
@@ -527,7 +555,7 @@ function phase8BuildPrayerTimesIcs(startDate, endDate) {
                 'SUMMARY:' + phase8EscapeIcs(prayerNames[key].name + ' prayer'),
                 'DESCRIPTION:' + phase8EscapeIcs('Calculated using ' + userSettings.calcMethod + ', ' + userSettings.madhab + '. Location: ' + (userSettings.locationName || formatCoordinates(userSettings.location)) + '. Time zone: ' + userSettings.timeZone + '.'),
                 'END:VEVENT'
-            ].join('\\r\\n'));
+            ].map(phase8FoldIcsLine).join('\\r\\n'));
         }
     }
     return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//DeenTime//Prayer Times//EN', 'CALSCALE:GREGORIAN', ...events, 'END:VCALENDAR', ''].join('\\r\\n');
