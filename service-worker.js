@@ -2,6 +2,7 @@ const CACHE_VERSION = 'deentime-v1.1.0';
 const CORE_CACHE = CACHE_VERSION + '-core';
 const RUNTIME_CACHE = CACHE_VERSION + '-runtime';
 const BASE_URL = self.registration.scope;
+let lastUpdatedAt = null;
 // Bound optional external responses kept for offline use; core shell assets are separate.
 const RUNTIME_MAX_ENTRIES = 20;
 const RUNTIME_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
@@ -114,8 +115,11 @@ self.addEventListener('activate', event => {
             ))
             .then(() => pruneRuntimeCache().catch(() => {}))
             .then(() => self.clients.claim())
-            .then(() => self.clients.matchAll({ type: 'window', includeUncontrolled: true }))
-            .then(clients => clients.forEach(client => client.postMessage({ type: 'DEENTIME_SW_UPDATED', version: CACHE_VERSION })))
+            .then(() => {
+                lastUpdatedAt = new Date().toISOString();
+                return self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+            })
+            .then(clients => clients.forEach(client => client.postMessage({ type: 'DEENTIME_SW_UPDATED', version: CACHE_VERSION, updatedAt: lastUpdatedAt })))
     );
 });
 
@@ -191,7 +195,12 @@ self.addEventListener('message', event => {
     event.waitUntil(
         isAppSaved()
             .catch(() => false)
-            .then(saved => event.source.postMessage({ type: 'DEENTIME_VERSION', version: CACHE_VERSION, saved }))
+            .then(saved => event.source.postMessage({
+                type: 'DEENTIME_VERSION',
+                version: CACHE_VERSION,
+                saved,
+                ...(lastUpdatedAt ? { updatedAt: lastUpdatedAt } : {})
+            }))
     );
 });
 

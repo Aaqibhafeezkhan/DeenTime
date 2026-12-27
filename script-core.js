@@ -909,28 +909,69 @@ function getSavedVersion(cacheVersion) {
     return match ? 'version ' + match[1] : 'a version';
 }
 
+function formatCacheUpdatedAt(value) {
+    if (typeof value !== 'string' || !value.trim()) return '';
+    const parsed = new Date(value);
+    if (!Number.isFinite(parsed.getTime())) return '';
+    return parsed.toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
+}
+
+function setCacheState(state, message) {
+    const status = document.getElementById('cacheStatus');
+    if (status && typeof status.setAttribute === 'function') {
+        status.setAttribute('data-cache-state', state);
+    }
+    setAppStatus('cacheStatus', message);
+}
+
 function initServiceWorker() {
     if (!('serviceWorker' in navigator)) {
-        setAppStatus('cacheStatus', 'Offline use: this browser cannot save DeenTime.');
+        setCacheState('unsupported', 'Offline use: this browser cannot save DeenTime.');
         return;
     }
     const worker = navigator.serviceWorker;
     // Without a controller this page came from the network, so a worker that starts now is the first one, not an update.
     let wasSaved = Boolean(worker.controller);
     let isUpdated = false;
+    let savedVersion = '';
+    let lastUpdatedLabel = '';
+    const renderSavedStatus = () => {
+        const suffix = lastUpdatedLabel ? ` (updated ${lastUpdatedLabel})` : '';
+        if (isUpdated) {
+            setCacheState('update-available', `Offline use: an update is saved. Reload to use it.${suffix}`);
+            return;
+        }
+        if (!savedVersion) return;
+        const offlineNote = navigator.onLine === false ? ' (offline)' : '';
+        setCacheState(
+            navigator.onLine === false ? 'offline' : 'cached-current',
+            `Offline use: ${savedVersion} is saved${offlineNote}.${suffix}`
+        );
+    };
     worker.addEventListener('message', event => {
-        const { type, version, saved } = event.data || {};
+        const { type, version, saved, updatedAt } = event.data || {};
+        const formattedUpdated = formatCacheUpdatedAt(updatedAt);
+        if (formattedUpdated) lastUpdatedLabel = formattedUpdated;
         if (type === 'DEENTIME_SW_UPDATED') {
             document.getElementById('updateNotice')?.classList.remove('hidden');
             isUpdated = wasSaved;
-            setAppStatus('cacheStatus', isUpdated
-                ? 'Offline use: an update is saved. Reload to use it.'
-                : `Offline use: ${getSavedVersion(version)} is saved.`);
+            savedVersion = getSavedVersion(version);
+            renderSavedStatus();
             wasSaved = true;
         } else if (type === 'DEENTIME_VERSION' && !isUpdated) {
-            setAppStatus('cacheStatus', saved ? `Offline use: ${getSavedVersion(version)} is saved.` : 'Offline use: some saved files are missing.');
+            if (saved) {
+                savedVersion = getSavedVersion(version);
+                renderSavedStatus();
+            } else {
+                savedVersion = '';
+                setCacheState('missing', 'Offline use: some saved files are missing.');
+            }
         }
     });
+    if (typeof window.addEventListener === 'function') {
+        window.addEventListener('online', renderSavedStatus);
+        window.addEventListener('offline', renderSavedStatus);
+    }
     worker.register('./service-worker.js').then(registration => registration.update()).catch(() => {});
     worker.ready?.then(registration => registration.active?.postMessage({ type: 'DEENTIME_GET_VERSION' })).catch(() => {});
 }
