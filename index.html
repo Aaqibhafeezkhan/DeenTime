@@ -131,7 +131,11 @@
                     <label class="text-sm text-gray-600 dark:text-gray-300" for="prayerTimetableMonth">Choose month and year</label>
                     <input id="prayerTimetableMonth" type="month" aria-label="Choose timetable month and year" class="p-2 rounded-lg border border-gray-200 dark:border-gray-600 dark:bg-gray-700 dark:text-white">
                 </div>
-                <div class="flex flex-wrap justify-end gap-2 mb-3 timetable-controls">
+                <div class="flex flex-wrap items-center justify-end gap-2 mb-3 timetable-controls">
+                    <label class="inline-flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300 mr-auto" for="exportTimetableIncludeContext">
+                        <input id="exportTimetableIncludeContext" type="checkbox">
+                        Include calculation settings columns in CSV
+                    </label>
                     <button id="exportPrayerTimetableCsv" type="button" class="border border-teal-500 text-teal-700 dark:text-teal-300 px-3 py-2 rounded-lg">Export CSV</button>
                     <button id="printPrayerTimetable" type="button" class="bg-teal-600 text-white px-3 py-2 rounded-lg">Print timetable</button>
                 </div>

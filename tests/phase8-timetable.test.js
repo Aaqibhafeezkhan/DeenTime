@@ -78,28 +78,69 @@ function createEnvironment(NotificationMock) {
     assert.equal(env.context.phase8SelectTimetableMonth(2027, 12), false);
 }
 
+function parseRfc4180Csv(text) {
+    const records = [];
+    let row = [];
+    let field = '';
+    let inQuotes = false;
+    for (let i = 0; i < text.length; i += 1) {
+        const ch = text[i];
+        if (inQuotes) {
+            if (ch === '"') {
+                if (text[i + 1] === '"') {
+                    field += '"';
+                    i += 1;
+                } else {
+                    inQuotes = false;
+                }
+            } else {
+                field += ch;
+            }
+        } else if (ch === '"') {
+            inQuotes = true;
+        } else if (ch === ',') {
+            row.push(field);
+            field = '';
+        } else if (ch === '\r' && text[i + 1] === '\n') {
+            row.push(field);
+            records.push(row);
+            row = [];
+            field = '';
+            i += 1;
+        } else if (ch === '\n' || ch === '\r') {
+            row.push(field);
+            records.push(row);
+            row = [];
+            field = '';
+        } else {
+            field += ch;
+        }
+    }
+    if (inQuotes) throw new Error('Unterminated quoted field in CSV');
+    if (field.length > 0 || row.length > 0) {
+        row.push(field);
+        records.push(row);
+    }
+    return records;
+}
+
 {
     const env = createEnvironment();
     const csv = env.context.phase8BuildTimetableCsv(2026, 1);
-    const lines = csv.trimEnd().split('\r\n');
-    assert.deepEqual(lines.slice(0, 7), [
-        '# Location,Test City',
-        '# Coordinates,"0.0000, 0.0000"',
-        '# Time Zone,UTC',
-        '# Calculation Method,MWL',
-        '# Madhab,Hanafi',
-        '# High-Latitude Policy,Default',
-        '# Minute Adjustments,"Fajr +0 min, Dhuhr +0 min, Asr +0 min, Maghrib +0 min, Isha +0 min"'
-    ]);
-    assert.equal(lines[7], 'Date,Fajr,Dhuhr,Asr,Maghrib,Isha');
-    assert.equal(lines.length, 36, 'February 2026 should contain 7 metadata rows, 1 header, and 28 date rows');
-    assert.match(lines[8], /^"[A-Za-z]{3}, Feb 1",05:01,12:02,15:03,18:04,20:05$/);
-    assert.match(lines[35], /^"[A-Za-z]{3}, Feb 28",05:01,12:02,15:03,18:04,20:05$/);
+    const records = parseRfc4180Csv(csv);
+    assert.deepEqual(records[0], ['Date', 'Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'], 'first row must remain the 6-column CSV header');
+    assert.equal(records.length, 29, 'February 2026 should contain 1 header and 28 date rows');
+    for (const row of records) {
+        assert.equal(row.length, 6, 'every default CSV row must have exactly 6 columns');
+    }
+    assert.match(records[1][0], /^[A-Za-z]{3}, Feb 1$/);
+    assert.deepEqual(records[1].slice(1), ['05:01', '12:02', '15:03', '18:04', '20:05']);
+    assert.match(records[28][0], /^[A-Za-z]{3}, Feb 28$/);
     assert.equal(env.context.phase8CsvCell('a,"b"\nc'), '"a,""b""\nc"');
-    const leapYearCsv = env.context.phase8BuildTimetableCsv(2028, 1);
-    assert.equal(leapYearCsv.trimEnd().split('\r\n').length, 37, 'February 2028 should include 29 days');
+    const leapYearRecords = parseRfc4180Csv(env.context.phase8BuildTimetableCsv(2028, 1));
+    assert.equal(leapYearRecords.length, 30, 'February 2028 should include 29 days');
 
-    // Non-default settings and special characters in location metadata.
+    // Non-default settings and special characters in extended rectangular CSV export.
     env.context.userSettings.locationName = 'Oslo, "Nordic"; Centre\nWing';
     env.context.userSettings.location = { lat: 59.9139, lng: 10.7522 };
     env.context.userSettings.timeZone = 'Europe/Oslo';
@@ -108,13 +149,25 @@ function createEnvironment(NotificationMock) {
     env.context.userSettings.highLats = 'OneSeventh';
     env.context.userSettings.perPrayerMinuteAdjustments = { fajr: 2, dhuhr: 0, asr: -3, maghrib: 1, isha: 0 };
 
-    const customCsv = env.context.phase8BuildTimetableCsv(2026, 1);
-    assert.match(customCsv, /^# Location,"Oslo, ""Nordic""; Centre\nWing"\r\n/);
-    assert.ok(customCsv.includes('# Coordinates,"59.9139, 10.7522"'));
-    assert.ok(customCsv.includes('# Time Zone,Europe/Oslo'));
-    assert.ok(customCsv.includes('# Calculation Method,ISNA'));
-    assert.ok(customCsv.includes('# High-Latitude Policy,OneSeventh'));
-    assert.ok(customCsv.includes('# Minute Adjustments,"Fajr +2 min, Dhuhr +0 min, Asr -3 min, Maghrib +1 min, Isha +0 min"'));
+    const extendedCsv = env.context.phase8BuildTimetableCsv(2026, 1, { includeContext: true });
+    const extendedRecords = parseRfc4180Csv(extendedCsv);
+    assert.deepEqual(extendedRecords[0], [
+        'Date', 'Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha',
+        'Location', 'Coordinates', 'Time Zone', 'Calculation Method', 'Madhab', 'High-Latitude Policy', 'Minute Adjustments'
+    ]);
+    assert.equal(extendedRecords.length, 29, 'extended CSV should keep 1 header and 28 date rows');
+    for (const row of extendedRecords) {
+        assert.equal(row.length, 13, 'every extended CSV row must have exactly 13 columns');
+    }
+    assert.deepEqual(extendedRecords[1].slice(6), [
+        'Oslo, "Nordic"; Centre\nWing',
+        '59.9139, 10.7522',
+        'Europe/Oslo',
+        'ISNA',
+        'Standard',
+        'OneSeventh',
+        'Fajr +2 min, Dhuhr +0 min, Asr -3 min, Maghrib +1 min, Isha +0 min'
+    ]);
 
     const customIcs = env.context.phase8BuildPrayerTimesIcs('2026-02-01', '2026-02-01');
     assert.ok(customIcs.includes('high-latitude policy: OneSeventh'));
@@ -197,6 +250,7 @@ function createEnvironment(NotificationMock) {
 }
 
 assert.match(html, /id="prayerTimetableMonth" type="month"/u);
+assert.match(html, /id="exportTimetableIncludeContext" type="checkbox"/u);
 assert.match(html, /id="exportPrayerTimetableCsv"/u);
 assert.match(html, /id="printPrayerTimetable"/u);
 assert.match(html, /id="sendTestNotification"/u);

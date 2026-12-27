@@ -502,22 +502,40 @@ function phase8GetCalculationContext() {
     };
 }
 
-function phase8BuildTimetableCsv(year, monthIndex) {
+function phase8BuildTimetableCsv(year, monthIndex, options = {}) {
+    const includeContext = Boolean(options && options.includeContext);
     const rows = phase8GetTimetableRows(year, monthIndex);
-    const ctx = phase8GetCalculationContext();
-    const metadata = [
-        ['# Location', ctx.locationName],
-        ['# Coordinates', ctx.coordinates],
-        ['# Time Zone', ctx.timeZone],
-        ['# Calculation Method', ctx.calcMethod],
-        ['# Madhab', ctx.madhab],
-        ['# High-Latitude Policy', ctx.highLats],
-        ['# Minute Adjustments', ctx.offsets]
-    ];
     const header = ['Date', 'Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'];
-    const lines = metadata.concat([header], rows.map(row => [
+    if (!includeContext) {
+        const lines = [header].concat(rows.map(row => [
+            row.date,
+            ...phase8PrayerOrder.map(key => row.times[key])
+        ]));
+        return lines.map(line => line.map(phase8CsvCell).join(',')).join('\r\n') + '\r\n';
+    }
+    const ctx = phase8GetCalculationContext();
+    const contextHeader = [
+        'Location',
+        'Coordinates',
+        'Time Zone',
+        'Calculation Method',
+        'Madhab',
+        'High-Latitude Policy',
+        'Minute Adjustments'
+    ];
+    const contextValues = [
+        ctx.locationName,
+        ctx.coordinates,
+        ctx.timeZone,
+        ctx.calcMethod,
+        ctx.madhab,
+        ctx.highLats,
+        ctx.offsets
+    ];
+    const lines = [header.concat(contextHeader)].concat(rows.map(row => [
         row.date,
-        ...phase8PrayerOrder.map(key => row.times[key])
+        ...phase8PrayerOrder.map(key => row.times[key]),
+        ...contextValues
     ]));
     return lines.map(line => line.map(phase8CsvCell).join(',')).join('\r\n') + '\r\n';
 }
@@ -676,7 +694,8 @@ function phase8ExportTimetableCsv() {
     let url = '';
     let link = null;
     try {
-        const blob = new Blob([phase8BuildTimetableCsv(year, monthIndex)], { type: 'text/csv;charset=utf-8' });
+        const includeContext = Boolean(document.getElementById('exportTimetableIncludeContext')?.checked);
+        const blob = new Blob([phase8BuildTimetableCsv(year, monthIndex, { includeContext })], { type: 'text/csv;charset=utf-8' });
         url = URL.createObjectURL(blob);
         link = document.createElement('a');
         link.href = url;
