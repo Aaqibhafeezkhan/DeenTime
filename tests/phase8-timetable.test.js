@@ -35,7 +35,16 @@ function createEnvironment(NotificationMock) {
         },
         window: NotificationMock ? { Notification: NotificationMock } : {},
         calculatePrayerTimes() {},
-        getTimeZoneDateParts() { return { year: 2026, month: 12, day: 25 }; },
+        getTimeZoneDateParts(date, timeZone = 'UTC') {
+            const parts = new Intl.DateTimeFormat('en-US', {
+                timeZone,
+                year: 'numeric',
+                month: '2-digit',
+                day: '2-digit'
+            }).formatToParts(date);
+            const pick = type => Number(parts.find(part => part.type === type).value);
+            return { year: pick('year'), month: pick('month'), day: pick('day') };
+        },
         zonedTimeToDate(year, month, day, hour, minute) {
             return new Date(Date.UTC(year, month - 1, day, hour, minute));
         },
@@ -74,11 +83,23 @@ function createEnvironment(NotificationMock) {
     const lines = csv.trimEnd().split('\r\n');
     assert.equal(lines[0], 'Date,Fajr,Dhuhr,Asr,Maghrib,Isha');
     assert.equal(lines.length, 29, 'February 2026 should contain 28 date rows');
-    assert.match(lines[1], /^"[A-Za-z]{3}, Feb 1",05:01,12:02,15:03,18:04,20:05$/);
-    assert.match(lines[28], /^"[A-Za-z]{3}, Feb 28",05:01,12:02,15:03,18:04,20:05$/);
+    assert.match(lines[1], /^2026-02-01,05:01,12:02,15:03,18:04,20:05$/);
+    assert.match(lines[28], /^2026-02-28,05:01,12:02,15:03,18:04,20:05$/);
     assert.equal(env.context.phase8CsvCell('a,"b"\nc'), '"a,""b""\nc"');
     const leapYearCsv = env.context.phase8BuildTimetableCsv(2028, 1);
-    assert.equal(leapYearCsv.trimEnd().split('\r\n').length, 30, 'February 2028 should include 29 days');
+    const leapLines = leapYearCsv.trimEnd().split('\r\n');
+    assert.equal(leapLines.length, 30, 'February 2028 should include 29 days');
+    assert.match(leapLines[29], /^2028-02-29,05:01,12:02,15:03,18:04,20:05$/);
+
+    // Year boundary and non-UTC timezone keep accurate ISO dates (while display rows keep short format).
+    env.context.userSettings.timeZone = 'America/New_York';
+    const decCsv = env.context.phase8BuildTimetableCsv(2026, 11).trimEnd().split('\r\n');
+    const janCsv = env.context.phase8BuildTimetableCsv(2027, 0).trimEnd().split('\r\n');
+    assert.match(decCsv[31], /^2026-12-31,05:01,12:02,15:03,18:04,20:05$/);
+    assert.match(janCsv[1], /^2027-01-01,05:01,12:02,15:03,18:04,20:05$/);
+    const displayRows = env.context.phase8GetTimetableRows(2026, 1);
+    assert.match(displayRows[0].date, /^[A-Za-z]{3}, Feb 1$/);
+    assert.equal(displayRows[0].isoDate, '2026-02-01');
 }
 
 {
