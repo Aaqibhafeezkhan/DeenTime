@@ -195,15 +195,30 @@ self.addEventListener('message', event => {
     );
 });
 
+function readPushPayload(data) {
+    try {
+        const payload = data.json();
+        return payload && typeof payload === 'object' && !Array.isArray(payload) ? payload : {};
+    } catch (error) {
+        return {};
+    }
+}
+
+function pushText(value, fallback, maxLength) {
+    if (typeof value !== 'string' || !value) return fallback;
+    const characters = Array.from(value);
+    return characters.length > maxLength ? characters.slice(0, maxLength - 1).join('') + '…' : value;
+}
+
 self.addEventListener('push', event => {
     if (!event.data) return;
-    const data = event.data.json();
+    const data = readPushPayload(event.data);
     event.waitUntil(
-        self.registration.showNotification(data.title || 'DeenTime', {
-            body: data.body || 'Prayer reminder',
+        self.registration.showNotification(pushText(data.title, 'DeenTime', 100), {
+            body: pushText(data.body, 'Prayer reminder', 500),
             icon: new URL('icons/icon-192x192.png', BASE_URL).toString(),
             badge: new URL('icons/icon-72x72.png', BASE_URL).toString(),
-            tag: data.tag || 'prayer',
+            tag: pushText(data.tag, 'prayer', 100),
             requireInteraction: true
         })
     );
