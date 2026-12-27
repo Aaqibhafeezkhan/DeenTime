@@ -1,5 +1,8 @@
 const phase5CompassSamples = [];
 let phase5LastEventTimestamp = null;
+let phase5CompassEnabled = false;
+let phase5CompassPermissionGranted = false;
+let phase5QiblaActive = true;
 
 function phase5SetCompassStatus(message, tone = 'info') {
     const status = document.getElementById('compassStatus');
@@ -84,9 +87,41 @@ function phase5AttachCompassListeners() {
     phase5SetCompassStatus('Waiting for compass readings. Hold the phone flat and move it slowly in a figure-eight.');
 }
 
+function phase5IsDocumentHidden() {
+    return Boolean(document.hidden || document.visibilityState === 'hidden');
+}
+
+function phase5PauseCompass() {
+    phase5StopCompass();
+    const compass = document.getElementById('compass');
+    if (compass) compass.style.transform = 'rotate(0deg)';
+    renderFixedQiblaDirection();
+    phase5SetCompassStatus('Device compass paused while Qibla is hidden. The calculated Qibla bearing remains visible.');
+}
+
+function phase5SyncCompassLifecycle() {
+    if (!phase5CompassEnabled) return;
+    if (!phase5QiblaActive || phase5IsDocumentHidden()) {
+        if (window.__deenTimeCompassHandler || phase5CompassSamples.length > 0) {
+            phase5PauseCompass();
+        }
+        return;
+    }
+    if (phase5CompassPermissionGranted && !window.__deenTimeCompassHandler) {
+        phase5AttachCompassListeners();
+    }
+}
+
+function phase5SetQiblaActive(active) {
+    phase5QiblaActive = Boolean(active);
+    phase5SyncCompassLifecycle();
+}
+
 async function enableDeviceCompass() {
     const button = document.getElementById('enableCompass');
     if (!('DeviceOrientationEvent' in window)) {
+        phase5CompassEnabled = false;
+        phase5CompassPermissionGranted = false;
         renderFixedQiblaDirection();
         phase5SetCompassStatus('Device compass is unsupported in this browser. The calculated Qibla bearing remains available.', 'error');
         return;
@@ -99,13 +134,23 @@ async function enableDeviceCompass() {
         if (typeof Orientation.requestPermission === 'function') {
             const permission = await Orientation.requestPermission();
             if (permission !== 'granted') {
+                phase5CompassEnabled = false;
+                phase5CompassPermissionGranted = false;
                 renderFixedQiblaDirection();
                 phase5SetCompassStatus('Compass permission was not granted. The calculated Qibla bearing remains available.', 'error');
                 return;
             }
         }
-        phase5AttachCompassListeners();
+        phase5CompassEnabled = true;
+        phase5CompassPermissionGranted = true;
+        if (!phase5QiblaActive || phase5IsDocumentHidden()) {
+            phase5PauseCompass();
+        } else {
+            phase5AttachCompassListeners();
+        }
     } catch (error) {
+        phase5CompassEnabled = false;
+        phase5CompassPermissionGranted = false;
         renderFixedQiblaDirection();
         phase5SetCompassStatus('Compass permission could not be requested. The calculated Qibla bearing remains available.', 'error');
     } finally {
@@ -114,6 +159,7 @@ async function enableDeviceCompass() {
 }
 
 function disableDeviceCompass() {
+    phase5CompassEnabled = false;
     phase5StopCompass();
     const compass = document.getElementById('compass');
     if (compass) compass.style.transform = 'rotate(0deg)';
@@ -126,6 +172,9 @@ function setupQiblaCapabilityState() {
     const retryButton = document.getElementById('retryCompass');
     if (!enableButton) return;
 
+    const qiblaPanel = document.getElementById('qiblaPanel');
+    phase5QiblaActive = qiblaPanel ? !qiblaPanel.classList.contains('hidden') : true;
+
     if (retryButton) retryButton.addEventListener('click', enableDeviceCompass);
     if (!('DeviceOrientationEvent' in window)) {
         enableButton.disabled = true;
@@ -134,6 +183,7 @@ function setupQiblaCapabilityState() {
         phase5SetCompassStatus('Device orientation is not supported in this browser. The calculated Qibla bearing remains available.', 'error');
     }
 
+    document.addEventListener('visibilitychange', phase5SyncCompassLifecycle);
     window.addEventListener('pagehide', phase5StopCompass, { once: true });
 }
 

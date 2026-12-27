@@ -500,6 +500,7 @@ function showTab(tab) {
         btn.classList.remove('text-teal-600', 'dark:text-teal-400');
         btn.classList.add('text-gray-400', 'dark:text-gray-500');
     });
+    if (typeof phase5SetQiblaActive === 'function') phase5SetQiblaActive(tab === 'qibla');
 }
 
 function showMain() {
@@ -512,6 +513,7 @@ function showMain() {
     });
     document.querySelector('.nav-btn').classList.add('text-teal-600', 'dark:text-teal-400');
     document.querySelector('.nav-btn').classList.remove('text-gray-400', 'dark:text-gray-500');
+    if (typeof phase5SetQiblaActive === 'function') phase5SetQiblaActive(false);
 }
 
 function renderCalendar() {
@@ -1033,8 +1035,23 @@ function normalizeSettings(saved) {
     };
 }
 
+function updateSettingsStorageStatus(saved) {
+    const status = document.getElementById('settingsStorageStatus');
+    if (!status) return;
+    if (saved) {
+        status.textContent = '';
+        status.classList?.add('hidden');
+        return;
+    }
+    const message = 'Preferences could not be saved in this browser. Your changes are active for this session only.';
+    if (status.textContent !== message) status.textContent = message;
+    status.classList?.remove('hidden');
+}
+
 function saveSettings() {
-    safeStorageSet(SETTINGS_STORAGE_KEY, JSON.stringify(userSettings));
+    const saved = safeStorageSet(SETTINGS_STORAGE_KEY, JSON.stringify(userSettings));
+    updateSettingsStorageStatus(saved);
+    return saved;
 }
 
 function loadSettings() {
