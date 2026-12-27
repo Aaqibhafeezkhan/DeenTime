@@ -100,22 +100,32 @@ function createEnvironment(NotificationMock) {
     env.context.userSettings.locationName = longLocation;
     env.context.userSettings.timeZone = 'Asia/Riyadh';
     const ics = env.context.phase8BuildPrayerTimesIcs('2026-12-25', '2026-12-25');
-    const logicalLines = ics.split('\\r\\n');
+    const physicalLines = ics.split('\r\n');
+    const literalSeparator = String.fromCharCode(92) + 'r' + String.fromCharCode(92) + 'n';
+    assert.equal(ics.includes(literalSeparator), false, 'calendar output must not contain literal backslash-r/backslash-n separators');
+
     const expectedDescription = 'DESCRIPTION:' + env.context.phase8EscapeIcs(
         'Calculated using MWL, Hanafi. Location: ' + longLocation + '. Time zone: Asia/Riyadh.'
     );
-    const descriptions = logicalLines.filter(line => line.startsWith('DESCRIPTION:'));
-    assert.equal(descriptions.length, 5);
-    for (const line of logicalLines) {
-        const physicalLines = line.split('\r\n');
-        for (const physical of physicalLines) {
-            assert.ok(Buffer.byteLength(physical, 'utf8') <= 75, `ICS line exceeds 75 octets: ${Buffer.byteLength(physical, 'utf8')}`);
-            assert.equal(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(physical), false, 'folded line must not contain a lone UTF-16 surrogate');
+    const logicalLines = [];
+    let continuationCount = 0;
+    for (const physical of physicalLines) {
+        if (!physical) continue;
+        assert.ok(Buffer.byteLength(physical, 'utf8') <= 75, 'every physical ICS line must stay within 75 UTF-8 octets');
+        assert.equal(/[\\uD800-\\uDBFF](?![\\uDC00-\\uDFFF])|(?<![\\uD800-\\uDBFF])[\\uDC00-\\uDFFF]/.test(physical), false, 'folded line must not contain a lone UTF-16 surrogate');
+        if (physical.startsWith(' ')) {
+            assert.ok(logicalLines.length > 0, 'a folded continuation must follow a content line');
+            logicalLines[logicalLines.length - 1] += physical.slice(1);
+            continuationCount += 1;
+        } else {
+            logicalLines.push(physical);
         }
     }
+    assert.ok(continuationCount > 0, 'long DESCRIPTION values should produce continuation lines');
+    const descriptions = logicalLines.filter(line => line.startsWith('DESCRIPTION:'));
+    assert.equal(descriptions.length, 5);
     for (const description of descriptions) {
-        assert.ok(description.includes('\r\n '), 'long DESCRIPTION line should be folded with CRLF + space');
-        assert.equal(description.replace(/\r\n /g, ''), expectedDescription);
+        assert.equal(description, expectedDescription, 'unfolding must reconstruct the original DESCRIPTION value');
     }
 }
 
