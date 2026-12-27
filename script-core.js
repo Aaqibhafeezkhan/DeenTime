@@ -500,6 +500,7 @@ function showTab(tab) {
         btn.classList.remove('text-teal-600', 'dark:text-teal-400');
         btn.classList.add('text-gray-400', 'dark:text-gray-500');
     });
+    if (typeof phase5SetQiblaActive === 'function') phase5SetQiblaActive(tab === 'qibla');
 }
 
 function showMain() {
@@ -512,6 +513,7 @@ function showMain() {
     });
     document.querySelector('.nav-btn').classList.add('text-teal-600', 'dark:text-teal-400');
     document.querySelector('.nav-btn').classList.remove('text-gray-400', 'dark:text-gray-500');
+    if (typeof phase5SetQiblaActive === 'function') phase5SetQiblaActive(false);
 }
 
 function renderCalendar() {
