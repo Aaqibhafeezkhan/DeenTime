@@ -52,6 +52,16 @@ function createEnvironment(NotificationMock) {
             return { fajr: '05:01', dhuhr: '12:02', asr: '15:03', maghrib: '18:04', isha: '20:05' };
         },
         formatCoordinates() { return '0, 0'; },
+        parseTime(value) {
+            return String(value).split(':').map(Number);
+        },
+        prayerNames: {
+            fajr: { name: 'Fajr' },
+            dhuhr: { name: 'Dhuhr' },
+            asr: { name: 'Asr' },
+            maghrib: { name: 'Maghrib' },
+            isha: { name: 'Isha' }
+        },
         setTimeout() { return 1; },
         clearTimeout() {},
         URL: { createObjectURL() { return 'blob:test'; }, revokeObjectURL() {} },
@@ -75,6 +85,52 @@ function createEnvironment(NotificationMock) {
     env.context.phase8ShiftTimetableMonth(-1);
     assert.equal(env.elements.prayerTimetableMonth.value, '2026-12', 'previous month navigation should cross the year boundary');
     assert.equal(env.context.phase8SelectTimetableMonth(2027, 12), false);
+}
+
+function parseRfc4180Csv(text) {
+    const records = [];
+    let row = [];
+    let field = '';
+    let inQuotes = false;
+    for (let i = 0; i < text.length; i += 1) {
+        const ch = text[i];
+        if (inQuotes) {
+            if (ch === '"') {
+                if (text[i + 1] === '"') {
+                    field += '"';
+                    i += 1;
+                } else {
+                    inQuotes = false;
+                }
+            } else {
+                field += ch;
+            }
+        } else if (ch === '"') {
+            inQuotes = true;
+        } else if (ch === ',') {
+            row.push(field);
+            field = '';
+        } else if (ch === '\r' && text[i + 1] === '\n') {
+            row.push(field);
+            records.push(row);
+            row = [];
+            field = '';
+            i += 1;
+        } else if (ch === '\n' || ch === '\r') {
+            row.push(field);
+            records.push(row);
+            row = [];
+            field = '';
+        } else {
+            field += ch;
+        }
+    }
+    if (inQuotes) throw new Error('Unterminated quoted field in CSV');
+    if (field.length > 0 || row.length > 0) {
+        row.push(field);
+        records.push(row);
+    }
+    return records;
 }
 
 {
@@ -192,6 +248,7 @@ function createEnvironment(NotificationMock) {
 }
 
 assert.match(html, /id="prayerTimetableMonth" type="month"/u);
+assert.match(html, /id="exportTimetableIncludeContext" type="checkbox"/u);
 assert.match(html, /id="exportPrayerTimetableCsv"/u);
 assert.match(html, /id="printPrayerTimetable"/u);
 assert.match(html, /id="sendTestNotification"/u);
