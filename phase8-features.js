@@ -44,14 +44,32 @@ function phase8CreateSettingsBackup(categories = phase8SelectedBackupCategories(
     };
 }
 
+// Give backup errors a stable code so callers can tell malformed files, wrong
+// schemas and unsupported versions apart by more than the message text.
+function phase8BackupError(code, message) {
+    const error = new Error(message);
+    error.code = `backup_${code}`;
+    return error;
+}
+
 function phase8ValidateSettingsBackup(payload) {
     const topLevel = ['schema', 'version', 'exportedAt', 'categories', 'settings'];
-    if (!payload || typeof payload !== 'object' || Array.isArray(payload)
-        || Object.keys(payload).some(key => !topLevel.includes(key))
-        || payload.schema !== phase8BackupSchema || payload.version !== 1
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+        throw phase8BackupError('malformed', 'The backup file is malformed or incomplete.');
+    }
+    if (payload.schema !== phase8BackupSchema) {
+        throw phase8BackupError('schema', 'This file is not a DeenTime settings backup.');
+    }
+    if (payload.version === undefined) {
+        throw phase8BackupError('malformed', 'The backup file is malformed or incomplete.');
+    }
+    if (payload.version !== 1) {
+        throw phase8BackupError('version', `This backup uses version ${String(payload.version)}, but this DeenTime version only supports backup version 1.`);
+    }
+    if (Object.keys(payload).some(key => !topLevel.includes(key))
         || (payload.exportedAt !== undefined && (typeof payload.exportedAt !== 'string' || Number.isNaN(Date.parse(payload.exportedAt))))
         || !payload.settings || typeof payload.settings !== 'object' || Array.isArray(payload.settings)) {
-        throw new Error('This is not a supported DeenTime settings backup.');
+        throw phase8BackupError('malformed', 'The backup file is malformed or incomplete.');
     }
     const allowed = Object.values(phase8BackupGroups).flat();
     const source = payload.settings;
@@ -59,12 +77,12 @@ function phase8ValidateSettingsBackup(payload) {
     if (!Array.isArray(categories) || !categories.length
         || new Set(categories).size !== categories.length
         || categories.some(key => !Object.hasOwn(phase8BackupGroups, key))) {
-        throw new Error('The backup contains unsupported settings categories.');
+        throw phase8BackupError('schema', 'The backup contains unsupported settings categories.');
     }
     const categoryAllowed = new Set(categories.flatMap(key => phase8BackupGroups[key]));
     if (!Object.keys(source).length
         || Object.keys(source).some(key => !allowed.includes(key) || !categoryAllowed.has(key))) {
-        throw new Error('The backup contains unsupported settings.');
+        throw phase8BackupError('schema', 'The backup contains unsupported settings.');
     }
 
     const next = {
@@ -277,7 +295,15 @@ async function phase8ImportSettingsFile(event) {
     if (!file) return;
     try {
         if (file.size > 1048576) throw new Error('The backup file is larger than 1 MB.');
-        const payload = JSON.parse(await file.text());
+        let payload;
+        try {
+            payload = JSON.parse(await file.text());
+        } catch (error) {
+            throw phase8BackupError('malformed', 'The backup file is malformed: it is not valid JSON.');
+        }
+        // Check the whole file's structure, schema and version before choosing
+        // categories, so an unrelated or newer backup gets the right error.
+        phase8ValidateSettingsBackup(payload);
         const availableCategories = payload.categories === undefined
             ? Object.keys(phase8BackupGroups)
             : payload.categories;
@@ -288,7 +314,7 @@ async function phase8ImportSettingsFile(event) {
         const selectedPayload = {
             ...payload,
             categories: selectedCategories,
-            settings: Object.fromEntries(Object.entries(payload.settings || {}).filter(([key]) => includedFields.has(key)))
+            settings: Object.fromEntries(Object.entries(payload.settings).filter(([key]) => includedFields.has(key)))
         };
         const validated = phase8ValidateSettingsBackup(selectedPayload);
         if (!window.confirm('Apply the settings in this backup? Your current settings will be replaced, but browser permission grants and the Tasbih count will not be imported.')) {
