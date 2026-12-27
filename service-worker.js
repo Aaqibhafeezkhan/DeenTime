@@ -2,6 +2,10 @@ const CACHE_VERSION = 'deentime-v1.1.0';
 const CORE_CACHE = CACHE_VERSION + '-core';
 const RUNTIME_CACHE = CACHE_VERSION + '-runtime';
 const BASE_URL = self.registration.scope;
+// Bound optional external responses kept for offline use; core shell assets are separate.
+const RUNTIME_MAX_ENTRIES = 20;
+const RUNTIME_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+const RUNTIME_CACHED_AT_HEADER = 'x-deentime-cached-at';
 
 // Required shell assets: installation fails if any of these cannot be cached.
 const REQUIRED_ASSETS = [
@@ -45,6 +49,47 @@ function cacheOptionalAssets(cache) {
     ));
 }
 
+function runtimeCachedAt(response) {
+    const value = Number(response?.headers?.get?.(RUNTIME_CACHED_AT_HEADER));
+    return Number.isFinite(value) && value > 0 ? value : 0;
+}
+
+// Remove expired/legacy entries first, then retain only the newest bounded set.
+async function pruneRuntimeCache(cacheName = RUNTIME_CACHE) {
+    const cache = await caches.open(cacheName);
+    const requests = await cache.keys();
+    const now = Date.now();
+    const kept = [];
+    for (let index = 0; index < requests.length; index += 1) {
+        const request = requests[index];
+        const response = await cache.match(request);
+        const cachedAt = runtimeCachedAt(response);
+        if (!cachedAt || now - cachedAt > RUNTIME_MAX_AGE_MS) {
+            await cache.delete(request);
+        } else {
+            kept.push({ request, cachedAt, index });
+        }
+    }
+    kept.sort((a, b) => (b.cachedAt - a.cachedAt) || (b.index - a.index));
+    for (const entry of kept.slice(RUNTIME_MAX_ENTRIES)) {
+        await cache.delete(entry.request);
+    }
+}
+
+// Stamp cached external responses so their age can be bounded on later visits.
+async function cacheRuntimeResponse(request, response) {
+    const headers = new Headers(response.headers);
+    headers.set(RUNTIME_CACHED_AT_HEADER, String(Date.now()));
+    const copy = new Response(response.body, {
+        status: response.status,
+        statusText: response.statusText,
+        headers
+    });
+    const cache = await caches.open(RUNTIME_CACHE);
+    await cache.put(request, copy);
+    await pruneRuntimeCache();
+}
+
 self.addEventListener('install', event => {
     event.waitUntil(
         caches.open(CORE_CACHE)
@@ -67,6 +112,7 @@ self.addEventListener('activate', event => {
                     .filter(name => name.startsWith('deentime-') && !name.startsWith(CACHE_VERSION))
                     .map(name => caches.delete(name))
             ))
+            .then(() => pruneRuntimeCache().catch(() => {}))
             .then(() => self.clients.claim())
             .then(() => self.clients.matchAll({ type: 'window', includeUncontrolled: true }))
             .then(clients => clients.forEach(client => client.postMessage({ type: 'DEENTIME_SW_UPDATED', version: CACHE_VERSION })))
@@ -103,8 +149,9 @@ self.addEventListener('fetch', event => {
             fetch(request)
                 .then(response => {
                     if (response && response.ok) {
-                        const copy = response.clone();
-                        caches.open(RUNTIME_CACHE).then(cache => cache.put(request, copy));
+                        // A cache write/prune failure must not alter the network response.
+                        const task = cacheRuntimeResponse(request, response.clone()).catch(() => {});
+                        if (typeof event.waitUntil === 'function') event.waitUntil(task);
                     }
                     return response;
                 })
