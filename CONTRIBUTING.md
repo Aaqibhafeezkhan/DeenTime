@@ -21,7 +21,7 @@ Open http://localhost:8000 in a browser. Some browser APIs, including service wo
 
 ## Run the tests
 
-~~~sh
+~~~
 npm test
 ~~~
 
@@ -33,13 +33,13 @@ The test suite is deterministic and does not require real geolocation, device se
 2. Make the smallest change that solves the problem.
 3. Add or update deterministic tests when behavior changes.
 4. Preserve the local-first privacy model; do not introduce accounts, analytics, external geocoding, or backend services without an approved issue.
-5. Production deployment uses GitHub Pages; the deploy workflow runs automatically when changes reach `main`.
+5. Production deployment uses GitHub Pages and is started manually from the repository's Actions tab. Merging changes into `main` does not deploy automatically.
 6. Include a concise summary and a self-review note in the PR description.
 7. Run `npm test` locally before opening the PR and describe the result accurately.
 
 ## Release and deployment
 
-Production deployment uses GitHub Pages. Contributors should not deploy to production as part of an ordinary PR; merging reviewed changes into `main` triggers deployment automatically.
+Production deployment uses GitHub Pages. Maintainers start the existing deployment workflow manually from the Actions tab when they are ready to publish. Merging reviewed changes into `main` does not trigger a deployment.
 
 The workflow publishes the static repository files directly and requires no deployment secrets, npm install, build, or test step. Run `npm test` locally when validating code changes. Follow [LAUNCH.md](LAUNCH.md) for version alignment, production smoke tests, and rollback.
 
