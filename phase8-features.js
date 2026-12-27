@@ -384,6 +384,33 @@ function phase8PrayerTargetDate(key, date, time) {
     return zonedTimeToDate(parts.year, parts.month, parts.day, hour, minute, userSettings.timeZone);
 }
 
+async function phase8ShowNotification(title, options = {}) {
+    if (typeof navigator !== 'undefined' && navigator.serviceWorker) {
+        try {
+            const registration = await (
+                navigator.serviceWorker.ready
+                || (typeof navigator.serviceWorker.getRegistration === 'function'
+                    ? navigator.serviceWorker.getRegistration()
+                    : null)
+            );
+            if (registration && typeof registration.showNotification === 'function') {
+                await registration.showNotification(title, options);
+                return 'service-worker';
+            }
+        } catch (error) {
+            // Fall through to guarded page-level Notification when SW display fails.
+        }
+    }
+    const NotificationCtor = typeof Notification === 'function'
+        ? Notification
+        : (typeof window !== 'undefined' && typeof window.Notification === 'function' ? window.Notification : null);
+    if (NotificationCtor) {
+        new NotificationCtor(title, options);
+        return 'window';
+    }
+    return null;
+}
+
 function phase8ScheduleReminders() {
     phase8ClearReminderTimers();
     if (!userSettings.notifications || !('Notification' in window) || Notification.permission !== 'granted') return;
@@ -402,9 +429,11 @@ function phase8ScheduleReminders() {
             phase8ReminderTimers.push(setTimeout(() => {
                 try {
                     if (Date.now() <= prayerAt.getTime() && userSettings.notifications && Notification.permission === 'granted' && userSettings.reminderPrayers[key] && !phase8IsQuietHours(new Date())) {
-                        new Notification(`${prayerNames[key].name} prayer`, {
+                        Promise.resolve(phase8ShowNotification(`${prayerNames[key].name} prayer`, {
                             body: leadMilliseconds ? `Your ${prayerNames[key].name} prayer time is approaching.` : `It is time for ${prayerNames[key].name} prayer.`,
                             tag: `deentime-${key}-${parts.year}-${parts.month}-${parts.day}`
+                        })).catch(() => {
+                            updateNotificationStatus('A prayer reminder could not be displayed. Check your browser notification settings.');
                         });
                     }
                 } catch (error) {
@@ -667,9 +696,14 @@ function phase8SendTestNotification() {
                     : 'Notification permission was not granted.');
                 return false;
             }
-            new Notification('DeenTime test notification', {
-                body: 'Notifications are working in this browser.'
+            const method = await phase8ShowNotification('DeenTime test notification', {
+                body: 'Notifications are working in this browser.',
+                tag: 'deentime-test'
             });
+            if (!method) {
+                setStatus('This browser does not support notifications.');
+                return false;
+            }
             setStatus('Test notification sent. Prayer reminder settings were not changed.');
             return true;
         } catch (error) {
