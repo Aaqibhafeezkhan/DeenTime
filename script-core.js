@@ -683,7 +683,26 @@ function closeNameDetails() {
     nameDialogTrigger = null;
 }
 
+function getNameDialogFocusables(dialog) {
+    return [...dialog.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')]
+        .filter(element => !element.disabled);
+}
+
 function handleNameDialogKeydown(event) {
+    if (event.key === 'Tab') {
+        // showModal() already traps focus natively; only the fallback needs wrapping by hand.
+        const dialog = document.getElementById('nameDetailDialog');
+        if (!dialog || typeof dialog.showModal === 'function') return;
+        const focusable = getNameDialogFocusables(dialog);
+        if (focusable.length === 0) return;
+        const index = focusable.indexOf(document.activeElement);
+        let next;
+        if (event.shiftKey) next = index <= 0 ? focusable.length - 1 : index - 1;
+        else next = index === -1 || index === focusable.length - 1 ? 0 : index + 1;
+        event.preventDefault();
+        focusable[next].focus();
+        return;
+    }
     if (event.key !== 'Escape') return;
     event.preventDefault();
     closeNameDetails();
