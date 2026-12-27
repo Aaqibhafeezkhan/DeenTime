@@ -623,10 +623,10 @@ function phase8BuildPrayerTimesIcs(startDate, endDate) {
                         + '. Time zone: ' + ctx.timeZone + '.';
                 })()),
                 'END:VEVENT'
-            ].map(phase8FoldIcsLine).join('\\r\\n'));
+            ].map(phase8FoldIcsLine).join('\r\n'));
         }
     }
-    return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//DeenTime//Prayer Times//EN', 'CALSCALE:GREGORIAN', ...events, 'END:VCALENDAR', ''].join('\\r\\n');
+    return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//DeenTime//Prayer Times//EN', 'CALSCALE:GREGORIAN', ...events, 'END:VCALENDAR', ''].join('\r\n');
 }
 
 function phase8ExportPrayerTimesIcs() {
