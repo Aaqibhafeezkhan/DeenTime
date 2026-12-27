@@ -487,7 +487,10 @@ function phase8GetTimetableRows(year, monthIndex) {
     for (let day = 1; day <= phase8DaysInMonth(year, monthIndex); day++) {
         const localNoon = zonedTimeToDate(year, monthIndex + 1, day, 12, 0, userSettings.timeZone);
         const times = getPrayerTimesForDate(localNoon);
+        const parts = getTimeZoneDateParts(localNoon, userSettings.timeZone);
+        const isoDate = `${String(parts.year).padStart(4, '0')}-${String(parts.month).padStart(2, '0')}-${String(parts.day).padStart(2, '0')}`;
         rows.push({
+            isoDate,
             date: new Intl.DateTimeFormat('en-US', {
                 timeZone: userSettings.timeZone,
                 weekday: 'short',
@@ -509,7 +512,7 @@ function phase8BuildTimetableCsv(year, monthIndex) {
     const rows = phase8GetTimetableRows(year, monthIndex);
     const header = ['Date', 'Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'];
     const lines = [header].concat(rows.map(row => [
-        row.date,
+        row.isoDate,
         ...phase8PrayerOrder.map(key => row.times[key])
     ]));
     return lines.map(line => line.map(phase8CsvCell).join(',')).join('\r\n') + '\r\n';
