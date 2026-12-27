@@ -79,6 +79,48 @@ function createEnvironment(NotificationMock) {
 
 {
     const env = createEnvironment();
+    env.context.prayerNames = {
+        fajr: { name: 'Fajr' },
+        dhuhr: { name: 'Dhuhr' },
+        asr: { name: 'Asr' },
+        maghrib: { name: 'Maghrib' },
+        isha: { name: 'Isha' }
+    };
+    env.context.TextEncoder = TextEncoder;
+    env.context.Buffer = Buffer;
+    env.context.parseTime = time => time.split(':').map(Number);
+    const exact75 = 'A'.repeat(75);
+    assert.equal(env.context.phase8FoldIcsLine(exact75), exact75);
+    const over75 = env.context.phase8FoldIcsLine('A'.repeat(76));
+    assert.equal(over75, 'A'.repeat(75) + '\r\n A');
+    const multiByteBoundary = env.context.phase8FoldIcsLine('A'.repeat(74) + 'é');
+    assert.equal(multiByteBoundary, 'A'.repeat(74) + '\r\n é', 'multi-byte UTF-8 character must not be split across lines');
+
+    const longLocation = 'Al-Masjid al-Haram, Makkah; Sector 4, Courtyard\\East — 東京 مسجد المدينة المنورة 🕌 ' + 'District'.repeat(12);
+    env.context.userSettings.locationName = longLocation;
+    env.context.userSettings.timeZone = 'Asia/Riyadh';
+    const ics = env.context.phase8BuildPrayerTimesIcs('2026-12-25', '2026-12-25');
+    const logicalLines = ics.split('\\r\\n');
+    const expectedDescription = 'DESCRIPTION:' + env.context.phase8EscapeIcs(
+        'Calculated using MWL, Hanafi. Location: ' + longLocation + '. Time zone: Asia/Riyadh.'
+    );
+    const descriptions = logicalLines.filter(line => line.startsWith('DESCRIPTION:'));
+    assert.equal(descriptions.length, 5);
+    for (const line of logicalLines) {
+        const physicalLines = line.split('\r\n');
+        for (const physical of physicalLines) {
+            assert.ok(Buffer.byteLength(physical, 'utf8') <= 75, `ICS line exceeds 75 octets: ${Buffer.byteLength(physical, 'utf8')}`);
+            assert.equal(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(physical), false, 'folded line must not contain a lone UTF-16 surrogate');
+        }
+    }
+    for (const description of descriptions) {
+        assert.ok(description.includes('\r\n '), 'long DESCRIPTION line should be folded with CRLF + space');
+        assert.equal(description.replace(/\r\n /g, ''), expectedDescription);
+    }
+}
+
+{
+    const env = createEnvironment();
     const csv = env.context.phase8BuildTimetableCsv(2026, 1);
     const lines = csv.trimEnd().split('\r\n');
     assert.equal(lines[0], 'Date,Fajr,Dhuhr,Asr,Maghrib,Isha');
