@@ -111,6 +111,23 @@ self.addEventListener('fetch', event => {
     );
 });
 
+// The fetch handler brings back a deleted cache with only the files it needed, so look for each one.
+function isAppSaved() {
+    return caches.open(CORE_CACHE)
+        .then(cache => Promise.all(STATIC_ASSETS.map(url => cache.match(url))))
+        .then(files => files.every(Boolean));
+}
+
+// The page asks which version is saved, and whether all of its files are still there.
+self.addEventListener('message', event => {
+    if (event.data?.type !== 'DEENTIME_GET_VERSION' || !event.source) return;
+    event.waitUntil(
+        isAppSaved()
+            .catch(() => false)
+            .then(saved => event.source.postMessage({ type: 'DEENTIME_VERSION', version: CACHE_VERSION, saved }))
+    );
+});
+
 self.addEventListener('push', event => {
     if (!event.data) return;
     const data = event.data.json();
