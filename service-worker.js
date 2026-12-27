@@ -3,7 +3,8 @@ const CORE_CACHE = CACHE_VERSION + '-core';
 const RUNTIME_CACHE = CACHE_VERSION + '-runtime';
 const BASE_URL = self.registration.scope;
 
-const STATIC_ASSETS = [
+// Required shell assets: installation fails if any of these cannot be cached.
+const REQUIRED_ASSETS = [
     '',
     'index.html',
     'privacy.html',
@@ -17,7 +18,11 @@ const STATIC_ASSETS = [
     'phase6.js',
     'phase7.js',
     'phase8-features.js',
-    'manifest.json',
+    'manifest.json'
+].map(path => new URL(path, BASE_URL).toString());
+
+// Optional assets: each is cached on its own, so one missing file does not block installation.
+const OPTIONAL_ASSETS = [
     'icons/icon-72x72.png',
     'icons/icon-96x96.png',
     'icons/icon-128x128.png',
@@ -32,10 +37,24 @@ function isExternal(request) {
     return new URL(request.url).origin !== self.location.origin;
 }
 
+function cacheOptionalAssets(cache) {
+    return Promise.all(OPTIONAL_ASSETS.map(url =>
+        cache.add(url).catch(error => {
+            console.warn('[DeenTime] Optional asset was not cached and will load from the network:', url, error);
+        })
+    ));
+}
+
 self.addEventListener('install', event => {
     event.waitUntil(
         caches.open(CORE_CACHE)
-            .then(cache => cache.addAll(STATIC_ASSETS))
+            .then(cache => Promise.all([
+                cache.addAll(REQUIRED_ASSETS).catch(error => {
+                    console.error('[DeenTime] Required shell asset could not be cached; installation aborted.', error);
+                    throw error;
+                }),
+                cacheOptionalAssets(cache)
+            ]))
             .then(() => self.skipWaiting())
     );
 });
@@ -111,10 +130,11 @@ self.addEventListener('fetch', event => {
     );
 });
 
-// The fetch handler brings back a deleted cache with only the files it needed, so look for each one.
+// The fetch handler brings back a deleted cache with only the files it needed, so look for each required one.
+// Optional assets are not required for the app to be saved, so their absence must not report it as unsaved.
 function isAppSaved() {
     return caches.open(CORE_CACHE)
-        .then(cache => Promise.all(STATIC_ASSETS.map(url => cache.match(url))))
+        .then(cache => Promise.all(REQUIRED_ASSETS.map(url => cache.match(url))))
         .then(files => files.every(Boolean));
 }
 
