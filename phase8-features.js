@@ -429,8 +429,9 @@ function phase8ScheduleReminders() {
             phase8ReminderTimers.push(setTimeout(() => {
                 try {
                     if (Date.now() <= prayerAt.getTime() && userSettings.notifications && Notification.permission === 'granted' && userSettings.reminderPrayers[key] && !phase8IsQuietHours(new Date())) {
+                        const scheduled = formatTimeForDisplay(prayerAt, userSettings.timeZone, userSettings.timeFormat);
                         Promise.resolve(phase8ShowNotification(`${prayerNames[key].name} prayer`, {
-                            body: leadMilliseconds ? `Your ${prayerNames[key].name} prayer time is approaching.` : `It is time for ${prayerNames[key].name} prayer.`,
+                            body: leadMilliseconds ? `Your ${prayerNames[key].name} prayer time is approaching at ${scheduled}.` : `It is time for ${prayerNames[key].name} prayer at ${scheduled}.`,
                             tag: `deentime-${key}-${parts.year}-${parts.month}-${parts.day}`
                         })).catch(() => {
                             updateNotificationStatus('A prayer reminder could not be displayed. Check your browser notification settings.');

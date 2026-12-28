@@ -66,6 +66,9 @@ const context = {
         return { fajr:'05:00', sunrise:'06:00', dhuhr:'12:00', asr:'15:00', maghrib:day===16?'18:00':'18:05', isha:'20:00' };
     },
     parseTime(value) { return value.split(':').map(Number); },
+    formatTimeForDisplay(date, timeZone, timeFormat) {
+        return new Intl.DateTimeFormat('en-US', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: timeFormat === '24h' ? 'h23' : 'h12' }).format(date);
+    },
     formatCoordinates(location) { return `Lat ${location.lat.toFixed(4)}, Lng ${location.lng.toFixed(4)}`; },
     syncSettingsControls() {}, initTheme() {}, updateLocationDisplay() {}, calculatePrayerTimes() {},
     parseTasbihTarget, phase7ApplyTasbihState() { tasbihApplyCalls += 1; }, phase7WriteTasbihState(state) {
@@ -269,7 +272,7 @@ for (const unsupported of [20, -5, 61, 7.5, 'soon']) {
         assert.equal(reminders.length, prayerInstants.length, `every reminder must be scheduled ${lead} minutes before its prayer`);
 
         runTimerAt(reminders[0], reminders[0].dueAt);
-        assert.equal(bodies.pop(), lead ? 'Your Dhuhr prayer time is approaching.' : 'It is time for Dhuhr prayer.');
+        assert.equal(bodies.pop(), lead ? 'Your Dhuhr prayer time is approaching at 12:00.' : 'It is time for Dhuhr prayer at 12:00.');
     }
     for (const invalid of ['20', '-5', '61', '7.5']) {
         const current = context.userSettings.reminderLeadMinutes;

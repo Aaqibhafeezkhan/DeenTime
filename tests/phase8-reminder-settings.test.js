@@ -308,4 +308,53 @@ function createHarness(startIso) {
     assert.equal(h.notifications.length, 1, 'quiet hours did not suppress the reminder after a settings change');
 }
 
+// 7. The reminder body includes the scheduled adjusted local prayer time.
+{
+    const h = createHarness('2026-03-07T12:00:00Z');
+    const dhuhr = h.reminderTimers().find(timer => new Date(timer.fireAt).toISOString() === '2026-03-07T16:50:00.000Z');
+    assert.ok(dhuhr, 'expected the dhuhr reminder timer');
+    h.fireTimer(dhuhr);
+    assert.equal(h.notifications.length, 1, 'the dhuhr reminder was not shown');
+    assert.equal(h.notifications[0].body, 'Your Dhuhr prayer time is approaching at 12:00.');
+}
+
+// 8. The reminder body respects the configured 12-hour time preference.
+{
+    const h = createHarness('2026-03-07T12:00:00Z');
+    vm.runInContext("userSettings.timeFormat = '12h'", h.context);
+    const dhuhr = h.reminderTimers().find(timer => new Date(timer.fireAt).toISOString() === '2026-03-07T16:50:00.000Z');
+    assert.ok(dhuhr, 'expected the dhuhr reminder timer');
+    h.fireTimer(dhuhr);
+    assert.equal(h.notifications[0].body, 'Your Dhuhr prayer time is approaching at 12:00 PM.');
+}
+
+// 9. A per-prayer minute adjustment shifts the scheduled time shown in the body.
+{
+    const h = createHarness('2026-03-07T12:00:00Z');
+    const input = h.element('prayerOffset-dhuhr');
+    input.value = '10';
+    input.dispatch('change');
+    const dhuhr = h.reminderTimers().find(timer => new Date(timer.fireAt).toISOString() === '2026-03-07T17:00:00.000Z');
+    assert.ok(dhuhr, 'the adjusted dhuhr timer was not scheduled');
+    h.fireTimer(dhuhr);
+    assert.equal(h.notifications[0].body, 'Your Dhuhr prayer time is approaching at 12:10.');
+}
+
+// 10. The reminder body respects the timezone offset, including across a DST transition.
+// Winter (EST, UTC-5) and summer (EDT, UTC-4) map the same 12:00 local wall-clock
+// prayer time to different UTC instants, while the body keeps showing local time.
+{
+    const winter = createHarness('2026-03-07T12:00:00Z');
+    const winterDhuhr = winter.reminderTimers().find(timer => new Date(timer.fireAt).toISOString() === '2026-03-07T16:50:00.000Z');
+    assert.ok(winterDhuhr, 'expected the winter dhuhr timer');
+    winter.fireTimer(winterDhuhr);
+    assert.equal(winter.notifications[0].body, 'Your Dhuhr prayer time is approaching at 12:00.');
+
+    const summer = createHarness('2026-07-15T12:00:00Z');
+    const summerDhuhr = summer.reminderTimers().find(timer => new Date(timer.fireAt).toISOString() === '2026-07-15T15:50:00.000Z');
+    assert.ok(summerDhuhr, 'expected the summer (EDT) dhuhr timer');
+    summer.fireTimer(summerDhuhr);
+    assert.equal(summer.notifications[0].body, 'Your Dhuhr prayer time is approaching at 12:00.');
+}
+
 console.log('Prayer reminder settings-change rescheduling tests passed');
