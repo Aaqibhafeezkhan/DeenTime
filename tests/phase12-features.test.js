@@ -86,7 +86,7 @@ for (const tasbihTarget of [33, 99, 100, 7, 10000]) {
 const stored = [];
 context.phase7WriteTasbihState = state => {
     if (failTasbihWrite) return false;
-    stored.push({ ...state });
+    stored.push({ ...state, counts: { ...(state.counts || {}) } });
     return true;
 };
 assert.equal(context.phase8ApplySettingsBackup({ ...context.userSettings, tasbihTarget: 250 }), true);
@@ -94,7 +94,8 @@ assert.equal(context.userSettings.tasbihTarget, 250);
 assert.equal(context.userSettings.highLats, 'NightMiddle');
 assert.equal(prayerAdjustments.highLats, 'NightMiddle', 'import applies the saved high-latitude method');
 assert.equal(context.phase8CreateSettingsBackup().settings.tasbihTarget, 250, 'a custom target should be exported');
-assert.deepEqual(stored, [{ count: 12, target: 250, dhikr: 'Alhamdulillah' }], 'the separate Tasbih state should persist the imported target');
+assert.deepEqual(stored, [{ count: 12, target: 250, dhikr: 'Alhamdulillah', counts: { Alhamdulillah: 12 } }], 'the separate Tasbih state should persist the imported target');
+assert.deepEqual({ ...context.userSettings.tasbihCounts }, { Alhamdulillah: 12 }, 'the legacy count should be kept on its dhikr in settings');
 
 const previousWriteFailureStorage = storage.get('deenTimeSettings');
 const previousWriteFailureStored = stored.map(state => ({ ...state }));
@@ -127,6 +128,7 @@ assert.equal(backup.schema, 'deentime.settings.backup');
 assert.equal(backup.version, 1);
 assert.equal(Object.hasOwn(backup.settings, 'notifications'), false);
 assert.equal(Object.hasOwn(backup.settings, 'tasbihCount'), false);
+assert.deepEqual({ ...backup.settings.tasbihCounts }, { Alhamdulillah: 12 }, 'a backup should export the per-dhikr Tasbih counts');
 assert.equal(backup.settings.reminderPrayers.asr, false);
 assert.equal(backup.settings.highLats, 'NightMiddle');
 
@@ -166,6 +168,12 @@ for (const invalid of [
     {schema:'deentime.settings.backup',version:1,settings:{tasbihTarget:2.5}},
     {schema:'deentime.settings.backup',version:1,settings:{tasbihTarget:'33'}},
     {schema:'deentime.settings.backup',version:1,settings:{tasbihTarget:null}},
+    {schema:'deentime.settings.backup',version:1,settings:{tasbihCounts:{Other:1}}},
+    {schema:'deentime.settings.backup',version:1,settings:{tasbihCounts:{SubhanAllah:-1}}},
+    {schema:'deentime.settings.backup',version:1,settings:{tasbihCounts:{SubhanAllah:1.5}}},
+    {schema:'deentime.settings.backup',version:1,settings:{tasbihCounts:{SubhanAllah:'3'}}},
+    {schema:'deentime.settings.backup',version:1,settings:{tasbihCounts:[]}},
+    {schema:'deentime.settings.backup',version:1,settings:{tasbihCounts:null}},
     {schema:'deentime.settings.backup',version:1,settings:{reminderPrayers:{fajr:'yes'}}}
 ]) assert.throws(() => context.phase8ValidateSettingsBackup(invalid));
 
