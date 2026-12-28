@@ -1,29 +1,78 @@
 const phase7TasbihTargets = [33, 99, 100];
 const phase7TasbihStorageKey = 'deenTimeTasbihState';
 
+function phase7ParseTasbihCount(value) {
+    const count = Number(value);
+    return Number.isInteger(count) && count >= 0 ? count : 0;
+}
+
+function phase7NormalizeTasbihCounts(source) {
+    const counts = {};
+    if (!source || typeof source !== 'object' || Array.isArray(source)) return counts;
+    for (const [dhikr, value] of Object.entries(source)) {
+        if (typeof dhikr !== 'string' || !dhikr.trim() || dhikr.length > 100) continue;
+        if (dhikr === '__proto__' || dhikr === 'constructor' || dhikr === 'prototype') continue;
+        counts[dhikr] = phase7ParseTasbihCount(value);
+    }
+    return counts;
+}
+
 function createTasbihState(source = {}) {
     const target = parseTasbihTarget(source.target) ?? 33;
-    const count = Number.isInteger(Number(source.count)) && Number(source.count) >= 0 ? Number(source.count) : 0;
     const dhikr = typeof source.dhikr === 'string' && source.dhikr.trim() ? source.dhikr : 'SubhanAllah';
-    return { count, target, dhikr };
+    const hasCounts = Boolean(source.counts) && typeof source.counts === 'object' && !Array.isArray(source.counts);
+    const counts = phase7NormalizeTasbihCounts(source.counts);
+    if (!hasCounts) {
+        // Migrate the single legacy count to the previously selected dhikr.
+        counts[dhikr] = phase7ParseTasbihCount(source.count);
+    }
+    const count = Object.hasOwn(counts, dhikr) ? counts[dhikr] : 0;
+    return { count, target, dhikr, counts };
 }
 
 function phase7TasbihReducer(state, action) {
     const current = createTasbihState(state);
-    if (action.type === 'increment') return { ...current, count: current.count + 1 };
-    if (action.type === 'reset') return { ...current, count: 0 };
+    if (action.type === 'increment') {
+        const count = current.count + 1;
+        return { ...current, count, counts: { ...current.counts, [current.dhikr]: count } };
+    }
+    if (action.type === 'reset') {
+        return { ...current, count: 0, counts: { ...current.counts, [current.dhikr]: 0 } };
+    }
     if (action.type === 'target') return { ...current, target: parseTasbihTarget(action.value) ?? current.target };
-    if (action.type === 'dhikr' && typeof action.value === 'string' && action.value.trim()) return { ...current, dhikr: action.value };
+    if (action.type === 'dhikr' && typeof action.value === 'string' && action.value.trim()) {
+        return {
+            ...current,
+            dhikr: action.value,
+            count: Object.hasOwn(current.counts, action.value) ? current.counts[action.value] : 0
+        };
+    }
     return current;
+}
+
+// The current state from the live values, keeping every dhikr's count when the
+// settings copy of the counts exists. Without it the legacy single count is
+// migrated to the selected dhikr.
+function phase7CurrentTasbihState() {
+    const state = {
+        count: typeof tasbihCount === 'number' ? tasbihCount : 0,
+        target: userSettings.tasbihTarget,
+        dhikr: userSettings.currentDhikr
+    };
+    if (userSettings.tasbihCounts && typeof userSettings.tasbihCounts === 'object' && !Array.isArray(userSettings.tasbihCounts)) {
+        state.counts = userSettings.tasbihCounts;
+    }
+    return state;
 }
 
 function phase7ReadTasbihState() {
     try {
         const saved = localStorage.getItem(phase7TasbihStorageKey);
-        return saved ? createTasbihState(JSON.parse(saved)) : createTasbihState(userSettings);
+        if (saved) return createTasbihState(JSON.parse(saved));
     } catch (error) {
-        return createTasbihState(userSettings);
+        // Fall through to the settings copy when storage is missing or unreadable.
     }
+    return createTasbihState(phase7CurrentTasbihState());
 }
 
 function phase7WriteTasbihState(state) {
@@ -40,6 +89,7 @@ function phase7ApplyTasbihState(state, keepTypedTarget = false) {
     tasbihCount = next.count;
     userSettings.tasbihTarget = next.target;
     userSettings.currentDhikr = next.dhikr;
+    userSettings.tasbihCounts = { ...next.counts };
 
     const count = document.getElementById('tasbihCount');
     if (count) count.textContent = String(next.count);
@@ -119,7 +169,7 @@ function phase7PersistTasbihState(state, keepTypedTarget) {
 }
 
 function setTasbihTarget(target) {
-    const state = phase7TasbihReducer({ count: tasbihCount, target: userSettings.tasbihTarget, dhikr: userSettings.currentDhikr }, { type: 'target', value: target });
+    const state = phase7TasbihReducer(phase7CurrentTasbihState(), { type: 'target', value: target });
     phase7PersistTasbihState(state);
 }
 
@@ -134,19 +184,20 @@ function submitCustomTasbihTarget(event) {
 }
 
 // Counting, resetting the count and changing the dhikr keep a target that is being typed.
+// Each dhikr keeps its own count; switching restores it and reset clears only the selected one.
 function incrementTasbih() {
-    const state = phase7TasbihReducer({ count: tasbihCount, target: userSettings.tasbihTarget, dhikr: userSettings.currentDhikr }, { type: 'increment' });
+    const state = phase7TasbihReducer(phase7CurrentTasbihState(), { type: 'increment' });
     phase7PersistTasbihState(state, true);
     if (state.count === state.target && navigator.vibrate) navigator.vibrate(200);
 }
 
 function resetTasbih() {
-    const state = phase7TasbihReducer({ count: tasbihCount, target: userSettings.tasbihTarget, dhikr: userSettings.currentDhikr }, { type: 'reset' });
+    const state = phase7TasbihReducer(phase7CurrentTasbihState(), { type: 'reset' });
     phase7PersistTasbihState(state, true);
 }
 
 function setDhikr(dhikr) {
-    const state = phase7TasbihReducer({ count: tasbihCount, target: userSettings.tasbihTarget, dhikr: userSettings.currentDhikr }, { type: 'dhikr', value: dhikr });
+    const state = phase7TasbihReducer(phase7CurrentTasbihState(), { type: 'dhikr', value: dhikr });
     phase7PersistTasbihState(state, true);
 }
 

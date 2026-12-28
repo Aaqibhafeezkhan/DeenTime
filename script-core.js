@@ -9,6 +9,7 @@ const userSettings = {
     theme: 'auto',
     tasbihTarget: 33,
     currentDhikr: 'SubhanAllah',
+    tasbihCounts: {},
     locationName: 'Makkah, Saudi Arabia',
     timeZone: 'Asia/Riyadh',
     reminderLeadMinutes: 5,
@@ -867,7 +868,7 @@ function setSettingsMessage(message, error = false) {
 }
 
 function resetSettings() {
-    if (!window.confirm('Reset DeenTime settings stored on this device? This restores the default location, calculation method, madhab, Hijri date adjustment, high-latitude adjustment, per-prayer minute adjustments, quiet-hours settings, time format, theme, reminder lead time and selected prayer reminders, Tasbih target and dhikr, turns notifications off, and clears your Tasbih count.')) return;
+    if (!window.confirm('Reset DeenTime settings stored on this device? This restores the default location, calculation method, madhab, Hijri date adjustment, high-latitude adjustment, per-prayer minute adjustments, quiet-hours settings, time format, theme, reminder lead time and selected prayer reminders, Tasbih target and dhikr, turns notifications off, and clears all of your Tasbih counts.')) return;
     pendingLocationRequest = null;
     safeStorageRemove(SETTINGS_STORAGE_KEY);
     safeStorageRemove(LEGACY_SETTINGS_STORAGE_KEY);
@@ -877,7 +878,7 @@ function resetSettings() {
     tasbihCount = 0;
     safeStorageRemove('deenTimeTasbihState');
     saveSettings();
-    if (typeof phase7ApplyTasbihState === 'function') phase7ApplyTasbihState({ count: 0, target: userSettings.tasbihTarget, dhikr: userSettings.currentDhikr });
+    if (typeof phase7ApplyTasbihState === 'function') phase7ApplyTasbihState({ count: 0, counts: {}, target: userSettings.tasbihTarget, dhikr: userSettings.currentDhikr });
     syncSettingsControls();
     initTheme();
     updateLocationDisplay();
@@ -995,8 +996,21 @@ function parseTasbihTarget(value) {
     return Number.isInteger(target) && target >= 1 && target <= TASBIH_TARGET_MAX ? target : null;
 }
 
+const TASBIH_DHIKRS = ['SubhanAllah', 'Alhamdulillah', 'Allahu Akbar'];
+
+// Saved per-dhikr Tasbih counts: built-in dhikr only, whole numbers from zero.
+function normalizeTasbihCounts(saved) {
+    const counts = {};
+    if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return counts;
+    for (const dhikr of TASBIH_DHIKRS) {
+        const count = saved[dhikr];
+        if (Number.isInteger(count) && count >= 0) counts[dhikr] = count;
+    }
+    return counts;
+}
+
 function getDefaultSettings() {
-    return { location: { lat: 21.4225, lng: 39.8262 }, calcMethod: 'MWL', madhab: 'Standard', hijriAdjustment: 0, highLats: '', notifications: false, timeFormat: '24h', theme: 'auto', tasbihTarget: 33, currentDhikr: 'SubhanAllah', locationName: 'Makkah, Saudi Arabia', timeZone: 'Asia/Riyadh', reminderLeadMinutes: 5, perPrayerMinuteAdjustments: { fajr: 0, dhuhr: 0, asr: 0, maghrib: 0, isha: 0 }, quietHours: { enabled: false, start: '22:00', end: '06:00' }, reminderPrayers: { fajr: true, dhuhr: true, asr: true, maghrib: true, isha: true } };
+    return { location: { lat: 21.4225, lng: 39.8262 }, calcMethod: 'MWL', madhab: 'Standard', hijriAdjustment: 0, highLats: '', notifications: false, timeFormat: '24h', theme: 'auto', tasbihTarget: 33, currentDhikr: 'SubhanAllah', tasbihCounts: {}, locationName: 'Makkah, Saudi Arabia', timeZone: 'Asia/Riyadh', reminderLeadMinutes: 5, perPrayerMinuteAdjustments: { fajr: 0, dhuhr: 0, asr: 0, maghrib: 0, isha: 0 }, quietHours: { enabled: false, start: '22:00', end: '06:00' }, reminderPrayers: { fajr: true, dhuhr: true, asr: true, maghrib: true, isha: true } };
 }
 
 function safeStorageGet(key) { try { return window.localStorage.getItem(key); } catch (error) { return null; } }
@@ -1020,6 +1034,7 @@ function normalizeSettings(saved) {
         theme: THEMES.includes(source.theme) ? source.theme : defaults.theme,
         tasbihTarget: parseTasbihTarget(source.tasbihTarget) ?? defaults.tasbihTarget,
         currentDhikr: typeof source.currentDhikr === 'string' && source.currentDhikr.trim() ? source.currentDhikr : defaults.currentDhikr,
+        tasbihCounts: normalizeTasbihCounts(source.tasbihCounts),
         locationName: typeof source.locationName === 'string' && source.locationName.trim() ? source.locationName : defaults.locationName,
         timeZone: isValidTimeZone(source.timeZone) ? source.timeZone : defaults.timeZone,
         reminderLeadMinutes: REMINDER_LEAD_MINUTES.includes(Number(source.reminderLeadMinutes)) ? Number(source.reminderLeadMinutes) : defaults.reminderLeadMinutes,

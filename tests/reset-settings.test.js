@@ -28,7 +28,7 @@ function createHarness(confirmAnswer) {
         getDefaultSettings: () => ({ calcMethod: 'MWL', theme: 'auto', tasbihTarget: 33, currentDhikr: 'SubhanAllah', perPrayerMinuteAdjustments: { fajr: 0 }, quietHours: { enabled: false, start: '22:00', end: '06:00' } }),
         safeStorageRemove: key => storage.delete(key),
         saveSettings() { storage.set('deenTimeSettings', JSON.stringify(context.userSettings)); },
-        phase7ApplyTasbihState: state => calls.push(['tasbih', { ...state }]),
+        phase7ApplyTasbihState: state => calls.push(['tasbih', { ...state, counts: { ...(state.counts || {}) } }]),
         syncSettingsControls: () => calls.push(['sync']),
         initTheme: () => calls.push(['theme']),
         updateLocationDisplay: () => calls.push(['location']),
@@ -58,11 +58,13 @@ const promptWordFor = {
     calcMethod: /calculation method/iu,
     madhab: /madhab/iu,
     hijriAdjustment: /Hijri date adjustment/u,
+    highLats: /high-latitude adjustment/iu,
     notifications: /notifications off/iu,
     timeFormat: /time format/iu,
     theme: /theme/iu,
     tasbihTarget: /Tasbih target/u,
     currentDhikr: /dhikr/iu,
+    tasbihCounts: /Tasbih count/iu,
     reminderLeadMinutes: /reminder lead time/iu,
     reminderPrayers: /selected prayer reminders/iu,
     perPrayerMinuteAdjustments: /per-prayer minute adjustments/iu,
@@ -83,7 +85,7 @@ assert.equal(confirmed.storage.has('deenTimeTasbihState'), false, 'confirm shoul
 assert.equal(confirmed.storage.get('unrelatedAppData'), 'keep me', 'confirm should not clear unrelated data');
 assert.deepEqual(JSON.parse(confirmed.storage.get('deenTimeSettings')), { calcMethod: 'MWL', theme: 'auto', tasbihTarget: 33, currentDhikr: 'SubhanAllah', perPrayerMinuteAdjustments: { fajr: 0 }, quietHours: { enabled: false, start: '22:00', end: '06:00' } }, 'confirm should store default settings');
 assert.equal(confirmed.context.tasbihCount, 0, 'confirm should reset the Tasbih count');
-assert.deepEqual(confirmed.calls.find(([name]) => name === 'tasbih'), ['tasbih', { count: 0, target: 33, dhikr: 'SubhanAllah' }], 'confirm should refresh the Tasbih display');
+assert.deepEqual(confirmed.calls.find(([name]) => name === 'tasbih'), ['tasbih', { count: 0, target: 33, dhikr: 'SubhanAllah', counts: {} }], 'confirm should refresh the Tasbih display and clear every dhikr count');
 assert.deepEqual(confirmed.calls.at(-1), ['message', 'Local DeenTime settings were reset.'], 'confirm should report the reset');
 
 console.log('Reset settings confirmation tests passed');

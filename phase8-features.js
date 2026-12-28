@@ -9,7 +9,7 @@ let phase8MidnightTimer = null;
 const phase8BackupGroups = {
     locationCalculation: ['location', 'locationName', 'timeZone', 'calcMethod', 'madhab', 'highLats', 'perPrayerMinuteAdjustments'],
     appearance: ['timeFormat', 'theme', 'hijriAdjustment'],
-    tasbih: ['tasbihTarget', 'currentDhikr'],
+    tasbih: ['tasbihTarget', 'currentDhikr', 'tasbihCounts'],
     reminders: ['reminderLeadMinutes', 'reminderPrayers', 'quietHours']
 };
 
@@ -32,6 +32,7 @@ function phase8CreateSettingsBackup(categories = phase8SelectedBackupCategories(
                 : key === 'reminderPrayers' ? { ...userSettings.reminderPrayers }
                 : key === 'perPrayerMinuteAdjustments' ? (typeof normalizePrayerMinuteAdjustments === 'function' ? normalizePrayerMinuteAdjustments(userSettings.perPrayerMinuteAdjustments) : { fajr: 0, dhuhr: 0, asr: 0, maghrib: 0, isha: 0 })
                 : key === 'quietHours' ? (typeof normalizeQuietHours === 'function' ? normalizeQuietHours(userSettings.quietHours) : { enabled: false, start: '22:00', end: '06:00' })
+                : key === 'tasbihCounts' ? { ...(userSettings.tasbihCounts && typeof userSettings.tasbihCounts === 'object' && !Array.isArray(userSettings.tasbihCounts) ? userSettings.tasbihCounts : {}) }
                 : userSettings[key];
         }
     }
@@ -141,6 +142,15 @@ function phase8ValidateSettingsBackup(payload) {
         if (!['SubhanAllah', 'Alhamdulillah', 'Allahu Akbar'].includes(source.currentDhikr)) throw new Error('The backup contains an unsupported dhikr.');
         next.currentDhikr = source.currentDhikr;
     }
+    if (Object.hasOwn(source, 'tasbihCounts')) {
+        const value = source.tasbihCounts;
+        if (!value || typeof value !== 'object' || Array.isArray(value)
+            || Object.keys(value).some(key => !['SubhanAllah', 'Alhamdulillah', 'Allahu Akbar'].includes(key))
+            || Object.values(value).some(count => !Number.isInteger(count) || count < 0)) {
+            throw new Error('The backup contains invalid Tasbih counts.');
+        }
+        next.tasbihCounts = { ...value };
+    }
     if (Object.hasOwn(source, 'perPrayerMinuteAdjustments')) {
         const value = source.perPrayerMinuteAdjustments;
         if (!value || typeof value !== 'object' || Array.isArray(value)
@@ -209,7 +219,20 @@ function phase8ApplySettingsBackup(settings) {
         return false;
     }
 
-    const tasbih = { count: tasbihCount, target: candidate.tasbihTarget, dhikr: candidate.currentDhikr };
+    let counts;
+    if (candidate.tasbihCounts && typeof candidate.tasbihCounts === 'object' && !Array.isArray(candidate.tasbihCounts)) {
+        counts = { ...candidate.tasbihCounts };
+    } else if (userSettings.tasbihCounts && typeof userSettings.tasbihCounts === 'object' && !Array.isArray(userSettings.tasbihCounts)) {
+        counts = { ...userSettings.tasbihCounts };
+    } else {
+        // Backups from before per-dhikr counts kept one transient count; leave it on its dhikr.
+        const legacyDhikr = typeof userSettings.currentDhikr === 'string' && userSettings.currentDhikr.trim() ? userSettings.currentDhikr : 'SubhanAllah';
+        const legacyCount = Number.isInteger(Number(tasbihCount)) && Number(tasbihCount) >= 0 ? Number(tasbihCount) : 0;
+        counts = { [legacyDhikr]: legacyCount };
+    }
+    const restoredDhikr = candidate.currentDhikr || 'SubhanAllah';
+    const tasbih = { count: Object.hasOwn(counts, restoredDhikr) ? counts[restoredDhikr] : 0, target: candidate.tasbihTarget, dhikr: restoredDhikr, counts };
+    candidate.tasbihCounts = counts;
     if (typeof phase7WriteTasbihState === 'function') {
         let tasbihSaved = false;
         try {
@@ -317,7 +340,7 @@ async function phase8ImportSettingsFile(event) {
             settings: Object.fromEntries(Object.entries(payload.settings).filter(([key]) => includedFields.has(key)))
         };
         const validated = phase8ValidateSettingsBackup(selectedPayload);
-        if (!window.confirm('Apply the settings in this backup? Your current settings will be replaced, but browser permission grants and the Tasbih count will not be imported.')) {
+        if (!window.confirm('Apply the settings in this backup? Your current settings will be replaced, but browser permission grants will not be imported.')) {
             phase8SetBackupStatus('Import cancelled. Your settings were not changed.');
             return;
         }
