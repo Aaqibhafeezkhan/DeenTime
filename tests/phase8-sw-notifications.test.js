@@ -37,6 +37,9 @@ function createEnv({ notificationMock, serviceWorker } = {}) {
         getPrayerTimesForDate() { return { fajr: '23:59', dhuhr: '12:00', asr: '15:00', maghrib: '18:00', isha: '20:00' }; },
         parseTime(value) { return String(value).split(':').map(Number); },
         zonedTimeToDate(y, m, d, h, min) { return new Date(Date.now() + 60000); },
+        formatTimeForDisplay(date, timeZone, timeFormat) {
+            return new Intl.DateTimeFormat('en-US', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: timeFormat === '24h' ? 'h23' : 'h12' }).format(date);
+        },
         setTimeout(fn) { timers.push(fn); return timers.length; },
         clearTimeout() {},
         console
