@@ -92,7 +92,8 @@ const stored = {};
 context.localStorage.setItem = (key, value) => { stored[key] = value; };
 vm.runInContext('incrementTasbih();', context);
 assert.equal(vm.runInContext('tasbihCount', context), 1, 'Tasbih count should continue working after storage recovers');
+assert.doesNotThrow(() => vm.runInContext('setTasbihTarget(2); incrementTasbih();', context), 'missing Vibration API is supported');
 assert.equal(elements.tasbihPersistenceWarning.textContent, '', 'Warning should clear after a successful write');
-assert.equal(JSON.parse(stored.deenTimeTasbihState).count, 1, 'Recovered write should persist the latest count');
+assert.equal(JSON.parse(stored.deenTimeTasbihState).count, 2, 'Recovered write should persist the latest count after the unsupported-device check');
 
 console.log('Phase 7 Tasbih storage failure tests passed');

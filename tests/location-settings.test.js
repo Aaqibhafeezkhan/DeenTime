@@ -15,10 +15,26 @@ function createHarness(latitude, longitude) {
         longitudeInput: { value: longitude },
         timezoneInput: { value: 'Asia/Riyadh' },
         locationSettingsMessage: { textContent: '', className: '' },
-        locationText: { textContent: 'Makkah, Saudi Arabia' }
+        locationText: { textContent: 'Makkah, Saudi Arabia' },
+        savedLocationName: { value: '' },
+        savedLocationsMessage: { textContent: '', className: '' },
+        savedLocationsList: {
+            children: [],
+            replaceChildren(...children) { this.children = [...children]; },
+            appendChild(child) { this.children.push(child); }
+        }
     };
+    const createElement = tagName => ({
+        tagName, children: [], attributes: {}, listeners: {}, textContent: '', className: '',
+        append(...children) { this.children.push(...children); },
+        appendChild(child) { this.children.push(child); },
+        setAttribute(name, value) { this.attributes[name] = value; },
+        addEventListener(name, callback) { this.listeners[name] = callback; }
+    });
     const storage = new Map();
     let calculations = 0;
+    let prayerFeatureRefreshes = 0;
+    let hijriRefreshes = 0;
     const context = {
         navigator: { geolocation: {
             getCurrentPosition(success, error) { requests.push({ success, error }); }
@@ -26,10 +42,12 @@ function createHarness(latitude, longitude) {
         PrayTimes: class { setMethod() {} adjust() {} getTimes() { return {}; } },
         document: {
             addEventListener() {},
-            getElementById(id) { return elements[id] || null; }
+            getElementById(id) { return elements[id] || null; },
+            createElement
         },
         window: {
             confirm: () => true,
+            prompt: (_message, value) => value,
             localStorage: {
                 getItem(key) { return storage.has(key) ? storage.get(key) : null; },
                 setItem(key, value) { storage.set(key, String(value)); },
@@ -41,9 +59,11 @@ function createHarness(latitude, longitude) {
     vm.createContext(context);
     vm.runInContext(source, context, { filename: 'script-core.js' });
     context.calculatePrayerTimes = () => { calculations++; };
+    context.phase8RefreshPrayerFeatures = () => { prayerFeatureRefreshes++; };
+    context.refreshHijriDates = () => { hijriRefreshes++; };
     context.initTheme = () => {};
     context.renderNamesOfAllah = () => {};
-    return { context, requests, elements, storage, calculations: () => calculations };
+    return { context, requests, elements, storage, calculations: () => calculations, prayerFeatureRefreshes: () => prayerFeatureRefreshes, hijriRefreshes: () => hijriRefreshes };
 }
 
 function runSave(latitude, longitude) {
@@ -124,4 +144,61 @@ for (const action of ['saveLocationSettings', 'resetSettings']) {
     assert.equal(elements.latitudeInput.value, '12.345679', 'cancelled reset leaves detection active');
 }
 
-console.log('Manual location settings tests passed');
+
+{
+    const env = createHarness('10', '20');
+    env.elements.savedLocationName.value = 'Home';
+    assert.equal(env.context.saveNamedLocation(), true);
+    const saved = JSON.parse(JSON.stringify(vm.runInContext('userSettings.savedLocations.map(entry => ({ name: entry.name, location: { ...entry.location }, timeZone: entry.timeZone }))', env.context)));
+    assert.deepEqual(saved, [{ name: 'Home', location: { lat: 21.4225, lng: 39.8262 }, timeZone: 'Asia/Riyadh' }]);
+    assert.equal(env.elements.savedLocationsList.children.length, 1, 'saved location is rendered');
+    assert.equal(JSON.parse(env.storage.get('deenTimeSettings')).savedLocations.length, 1, 'saved location is persisted');
+    assert.equal(env.elements.savedLocationName.value, '', 'name input is cleared after saving');
+
+    env.elements.savedLocationName.value = 'home';
+    assert.equal(env.context.saveNamedLocation(), false, 'duplicate names are rejected case-insensitively');
+    assert.equal(vm.runInContext('userSettings.savedLocations.length', env.context), 1);
+
+    assert.equal(env.context.renameSavedLocation(0, 'Work'), true);
+    assert.equal(vm.runInContext('userSettings.savedLocations[0].name', env.context), 'Work');
+    assert.equal(env.context.removeSavedLocation(0, true), true);
+    assert.equal(vm.runInContext('userSettings.savedLocations.length', env.context), 0);
+}
+
+{
+    const env = createHarness('10', '20');
+    env.elements.savedLocationName.value = 'Home';
+    env.context.saveNamedLocation();
+    vm.runInContext("userSettings.location = { lat: 10, lng: 20 }; userSettings.locationName = 'Current'; userSettings.timeZone = 'Asia/Kolkata'; userSettings.calcMethod = 'ISNA'; userSettings.madhab = 'Hanafi';", env.context);
+
+    assert.equal(env.context.activateSavedLocation(0), true);
+    const active = JSON.parse(JSON.stringify(vm.runInContext("({ location: { ...userSettings.location }, locationName: userSettings.locationName, timeZone: userSettings.timeZone, calcMethod: userSettings.calcMethod, madhab: userSettings.madhab })", env.context)));
+    assert.deepEqual(active, {
+        location: { lat: 21.4225, lng: 39.8262 },
+        locationName: 'Home',
+        timeZone: 'Asia/Riyadh',
+        calcMethod: 'ISNA',
+        madhab: 'Hanafi'
+    }, 'activating a saved location preserves calculation preferences');
+    assert.equal(env.calculations(), 1, 'prayer times recalculate after activation');
+    assert.equal(env.hijriRefreshes(), 1, 'Hijri displays refresh after activation');
+    assert.equal(env.prayerFeatureRefreshes(), 1, 'timetable, fasting summary and reminders refresh after activation');
+}
+
+{
+    const env = createHarness('10', '20');
+    const normalized = JSON.parse(JSON.stringify(vm.runInContext(
+        'normalizeSavedLocations(' + JSON.stringify([
+            { name: ' Home ', location: { lat: 0, lng: 0 }, timeZone: 'UTC' },
+            { name: 'home', location: { lat: 12, lng: 13 }, timeZone: 'Asia/Kolkata' },
+            { name: 'Bad coordinates', location: { lat: 91, lng: 0 }, timeZone: 'UTC' },
+            { name: 'Bad timezone', location: { lat: 1, lng: 2 }, timeZone: 'Not/A_Timezone' }
+        ]) + ')',
+        env.context
+    )));
+    assert.deepEqual(normalized, [{ name: 'Home', location: { lat: 0, lng: 0 }, timeZone: 'UTC' }]);
+    const defaults = JSON.parse(JSON.stringify(vm.runInContext('getDefaultSettings()', env.context)));
+    assert.deepEqual(defaults.savedLocations, []);
+}
+
+console.log('Manual location settings and saved-location tests passed');

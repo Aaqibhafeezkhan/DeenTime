@@ -34,7 +34,8 @@ function load() {
         window: windowObject,
         Notification: Object.assign(function Notification() {}, { permission: 'granted' }),
         userSettings: {
-            location: { lat: 19.076, lng: 72.8777 }, locationName: 'Mumbai', timeZone: 'Asia/Kolkata',
+            location: { lat: 19.076, lng: 72.8777 }, locationName: 'Mumbai', timeZone: 'Asia/Kolkata', savedLocations: [],
+            customDhikrs: [], hapticsEnabled: true,
             calcMethod: 'MWL', madhab: 'Hanafi', highLats: 'NightMiddle', notifications: false,
             timeFormat: '24h', theme: 'dark', hijriAdjustment: 0, tasbihTarget: 99,
             currentDhikr: 'Alhamdulillah', reminderLeadMinutes: 5,
@@ -159,5 +160,53 @@ function backup(settings, extra = {}) {
     env.failSettings(false);
 }
 
-console.log('DeenTime backup validation, version and import tests passed');
+
+
+// Saved locations are exported with the location/calculation category and validated atomically.
+{
+    const env = load();
+    const savedLocations = [
+        { name: 'Home', location: { lat: 19.076, lng: 72.8777 }, timeZone: 'Asia/Kolkata' },
+        { name: 'Travel', location: { lat: 25.2048, lng: 55.2708 }, timeZone: 'Asia/Dubai' }
+    ];
+    env.context.userSettings.savedLocations = savedLocations;
+    const exported = env.context.phase8CreateSettingsBackup(['locationCalculation']);
+    assert.deepEqual(JSON.parse(JSON.stringify(exported.settings.savedLocations)), savedLocations);
+    const restored = env.validator(backup({ savedLocations }));
+    assert.deepEqual(JSON.parse(JSON.stringify(restored.savedLocations)), savedLocations);
+}
+
+{
+    const env = load();
+    const existing = [{ name: 'Current saved place', location: { lat: 1, lng: 2 }, timeZone: 'UTC' }];
+    env.context.userSettings.savedLocations = existing;
+    const legacy = env.validator(backup({ theme: 'light' }));
+    assert.deepEqual(JSON.parse(JSON.stringify(legacy.savedLocations)), existing, 'legacy backups without savedLocations preserve the current list');
+    await env.importText(JSON.stringify(backup({ theme: 'light' })));
+    assert.deepEqual(JSON.parse(JSON.stringify(env.context.userSettings.savedLocations)), existing);
+}
+
+{
+    const invalidLists = [
+        [{ name: 'Bad latitude', location: { lat: 91, lng: 0 }, timeZone: 'UTC' }],
+        [{ name: 'Bad longitude', location: { lat: 0, lng: 181 }, timeZone: 'UTC' }],
+        [{ name: 'Bad timezone', location: { lat: 0, lng: 0 }, timeZone: 'Not/A_Timezone' }],
+        [{ name: '   ', location: { lat: 0, lng: 0 }, timeZone: 'UTC' }],
+        [
+            { name: 'Home', location: { lat: 0, lng: 0 }, timeZone: 'UTC' },
+            { name: 'home', location: { lat: 1, lng: 1 }, timeZone: 'Asia/Kolkata' }
+        ]
+    ];
+    for (const savedLocations of invalidLists) {
+        const env = load();
+        const before = env.storage.get('deenTimeSettings');
+        assert.throws(() => env.validator(backup({ theme: 'light', savedLocations })), /invalid saved location|duplicate saved-location names/u);
+        await env.importText(JSON.stringify(backup({ theme: 'light', savedLocations })));
+        assert.equal(env.prompts.length, 0, 'invalid saved locations are rejected before confirmation');
+        assert.equal(env.storage.get('deenTimeSettings'), before, 'invalid saved locations do not partially overwrite stored settings');
+        assert.equal(env.context.userSettings.theme, 'dark');
+    }
+}
+
+console.log('DeenTime backup validation, version, saved-location and import tests passed');
 })().catch(error => { console.error(error); process.exit(1); });
