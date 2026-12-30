@@ -1,3 +1,5 @@
+const MAX_SAVED_LOCATIONS = 20;
+
 const userSettings = {
     location: { lat: 21.4225, lng: 39.8262 },
     calcMethod: 'MWL',
@@ -10,8 +12,11 @@ const userSettings = {
     tasbihTarget: 33,
     currentDhikr: 'SubhanAllah',
     tasbihCounts: {},
+    customDhikrs: [],
+    hapticsEnabled: true,
     locationName: 'Makkah, Saudi Arabia',
     timeZone: 'Asia/Riyadh',
+    savedLocations: [],
     reminderLeadMinutes: 5,
     reminderPrayers: { fajr: true, dhuhr: true, asr: true, maghrib: true, isha: true },
     perPrayerMinuteAdjustments: { fajr: 0, dhuhr: 0, asr: 0, maghrib: 0, isha: 0 },
@@ -150,7 +155,7 @@ function detectLocation() {
             saveSettings();
             syncSettingsControls();
             updateLocationDisplay();
-            calculatePrayerTimes();
+            refreshLocationDependentFeatures();
         },
         error => {
             if (pendingLocationRequest !== request) return;
@@ -799,6 +804,7 @@ function setupEventListeners() {
 
     document.getElementById('detectLocationButton')?.addEventListener('click', detectLocation);
     document.getElementById('saveLocationSettings')?.addEventListener('click', saveLocationSettings);
+    document.getElementById('saveNamedLocation')?.addEventListener('click', saveNamedLocation);
     document.getElementById('resetSettings')?.addEventListener('click', resetSettings);
     document.getElementById('namesSearch')?.addEventListener('input', renderNamesOfAllah);
     setupNameDialog();
@@ -828,6 +834,7 @@ function syncSettingsControls() {
     if (latitudeInput) latitudeInput.value = userSettings.location.lat.toFixed(6);
     if (longitudeInput) longitudeInput.value = userSettings.location.lng.toFixed(6);
     if (timezoneInput) timezoneInput.value = userSettings.timeZone;
+    renderSavedLocations();
 }
 
 function saveLocationSettings() {
@@ -856,7 +863,7 @@ function saveLocationSettings() {
     saveSettings();
     syncSettingsControls();
     updateLocationDisplay();
-    calculatePrayerTimes();
+    refreshLocationDependentFeatures();
     setSettingsMessage('Prayer location saved.');
 }
 
@@ -868,7 +875,7 @@ function setSettingsMessage(message, error = false) {
 }
 
 function resetSettings() {
-    if (!window.confirm('Reset DeenTime settings stored on this device? This restores the default location, calculation method, madhab, Hijri date adjustment, high-latitude adjustment, per-prayer minute adjustments, quiet-hours settings, time format, theme, reminder lead time and selected prayer reminders, Tasbih target and dhikr, turns notifications off, and clears all of your Tasbih counts.')) return;
+    if (!window.confirm('Reset DeenTime settings stored on this device? This restores the default location, clears saved locations, calculation method, madhab, Hijri date adjustment, high-latitude adjustment, per-prayer minute adjustments, quiet-hours settings, time format, theme, reminder lead time and selected prayer reminders, Tasbih target and dhikr, turns notifications off, and clears all of your Tasbih counts.')) return;
     pendingLocationRequest = null;
     safeStorageRemove(SETTINGS_STORAGE_KEY);
     safeStorageRemove(LEGACY_SETTINGS_STORAGE_KEY);
@@ -883,8 +890,7 @@ function resetSettings() {
     initTheme();
     updateLocationDisplay();
     renderNamesOfAllah();
-    calculatePrayerTimes();
-    if (typeof refreshHijriDates === 'function') refreshHijriDates();
+    refreshLocationDependentFeatures();
     setSettingsMessage('Local DeenTime settings were reset.');
 }
 
@@ -998,11 +1004,27 @@ function parseTasbihTarget(value) {
 
 const TASBIH_DHIKRS = ['SubhanAllah', 'Alhamdulillah', 'Allahu Akbar'];
 
-// Saved per-dhikr Tasbih counts: built-in dhikr only, whole numbers from zero.
-function normalizeTasbihCounts(saved) {
+function normalizeCustomDhikrs(saved) {
+    if (!Array.isArray(saved)) return [];
+    const seen = new Set(TASBIH_DHIKRS.map(name => name.toLowerCase()));
+    const result = [];
+    for (const value of saved.slice(0, 20)) {
+        if (typeof value !== 'string') continue;
+        const name = value.trim();
+        const key = name.toLowerCase();
+        if (!name || name.length > 60 || /[\u0000-\u001f\u007f]/.test(name)
+            || ['__proto__', 'constructor', 'prototype'].includes(key) || seen.has(key)) continue;
+        seen.add(key);
+        result.push(name);
+    }
+    return result;
+}
+
+// Saved per-dhikr Tasbih counts: built-in and validated custom dhikr only.
+function normalizeTasbihCounts(saved, customDhikrs = []) {
     const counts = {};
     if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return counts;
-    for (const dhikr of TASBIH_DHIKRS) {
+    for (const dhikr of [...TASBIH_DHIKRS, ...customDhikrs]) {
         const count = saved[dhikr];
         if (Number.isInteger(count) && count >= 0) counts[dhikr] = count;
     }
@@ -1010,7 +1032,7 @@ function normalizeTasbihCounts(saved) {
 }
 
 function getDefaultSettings() {
-    return { location: { lat: 21.4225, lng: 39.8262 }, calcMethod: 'MWL', madhab: 'Standard', hijriAdjustment: 0, highLats: '', notifications: false, timeFormat: '24h', theme: 'auto', tasbihTarget: 33, currentDhikr: 'SubhanAllah', tasbihCounts: {}, locationName: 'Makkah, Saudi Arabia', timeZone: 'Asia/Riyadh', reminderLeadMinutes: 5, perPrayerMinuteAdjustments: { fajr: 0, dhuhr: 0, asr: 0, maghrib: 0, isha: 0 }, quietHours: { enabled: false, start: '22:00', end: '06:00' }, reminderPrayers: { fajr: true, dhuhr: true, asr: true, maghrib: true, isha: true } };
+    return { location: { lat: 21.4225, lng: 39.8262 }, calcMethod: 'MWL', madhab: 'Standard', hijriAdjustment: 0, highLats: '', notifications: false, timeFormat: '24h', theme: 'auto', tasbihTarget: 33, currentDhikr: 'SubhanAllah', tasbihCounts: {}, customDhikrs: [], hapticsEnabled: true, locationName: 'Makkah, Saudi Arabia', timeZone: 'Asia/Riyadh', savedLocations: [], reminderLeadMinutes: 5, perPrayerMinuteAdjustments: { fajr: 0, dhuhr: 0, asr: 0, maghrib: 0, isha: 0 }, quietHours: { enabled: false, start: '22:00', end: '06:00' }, reminderPrayers: { fajr: true, dhuhr: true, asr: true, maghrib: true, isha: true } };
 }
 
 function safeStorageGet(key) { try { return window.localStorage.getItem(key); } catch (error) { return null; } }
@@ -1023,6 +1045,8 @@ function normalizeSettings(saved) {
     const location = source.location && typeof source.location === 'object' ? source.location : {};
     const lat = Number(location.lat);
     const lng = Number(location.lng);
+    const customDhikrs = normalizeCustomDhikrs(source.customDhikrs);
+    const dhikrNames = [...TASBIH_DHIKRS, ...customDhikrs];
     return {
         location: { lat: Number.isFinite(lat) && lat >= -90 && lat <= 90 ? lat : defaults.location.lat, lng: Number.isFinite(lng) && lng >= -180 && lng <= 180 ? lng : defaults.location.lng },
         calcMethod: CALCULATION_METHODS.includes(source.calcMethod) ? source.calcMethod : defaults.calcMethod,
@@ -1033,10 +1057,13 @@ function normalizeSettings(saved) {
         timeFormat: TIME_FORMATS.includes(source.timeFormat) ? source.timeFormat : defaults.timeFormat,
         theme: THEMES.includes(source.theme) ? source.theme : defaults.theme,
         tasbihTarget: parseTasbihTarget(source.tasbihTarget) ?? defaults.tasbihTarget,
-        currentDhikr: typeof source.currentDhikr === 'string' && source.currentDhikr.trim() ? source.currentDhikr : defaults.currentDhikr,
-        tasbihCounts: normalizeTasbihCounts(source.tasbihCounts),
+        currentDhikr: dhikrNames.includes(source.currentDhikr) ? source.currentDhikr : defaults.currentDhikr,
+        tasbihCounts: normalizeTasbihCounts(source.tasbihCounts, customDhikrs),
+        customDhikrs,
+        hapticsEnabled: typeof source.hapticsEnabled === 'boolean' ? source.hapticsEnabled : defaults.hapticsEnabled,
         locationName: typeof source.locationName === 'string' && source.locationName.trim() ? source.locationName : defaults.locationName,
         timeZone: isValidTimeZone(source.timeZone) ? source.timeZone : defaults.timeZone,
+        savedLocations: normalizeSavedLocations(source.savedLocations),
         reminderLeadMinutes: REMINDER_LEAD_MINUTES.includes(Number(source.reminderLeadMinutes)) ? Number(source.reminderLeadMinutes) : defaults.reminderLeadMinutes,
         perPrayerMinuteAdjustments: normalizePrayerMinuteAdjustments(source.perPrayerMinuteAdjustments),
         quietHours: normalizeQuietHours(source.quietHours),
@@ -1048,6 +1075,180 @@ function normalizeSettings(saved) {
             isha: typeof source.reminderPrayers?.isha === 'boolean' ? source.reminderPrayers.isha : defaults.reminderPrayers.isha
         }
     };
+}
+
+
+function normalizeSavedLocation(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)
+        || Object.keys(value).some(key => !['name', 'location', 'timeZone'].includes(key))) return null;
+    const name = typeof value.name === 'string' ? value.name.trim() : '';
+    const location = value.location;
+    const timeZone = typeof value.timeZone === 'string' ? value.timeZone.trim() : '';
+    if (!name || name.length > 80 || !location || typeof location !== 'object' || Array.isArray(location)
+        || Object.keys(location).some(key => !['lat', 'lng'].includes(key))
+        || !Number.isFinite(location.lat) || location.lat < -90 || location.lat > 90
+        || !Number.isFinite(location.lng) || location.lng < -180 || location.lng > 180
+        || !isValidTimeZone(timeZone)) return null;
+    return {
+        name,
+        location: { lat: Number(location.lat.toFixed(6)), lng: Number(location.lng.toFixed(6)) },
+        timeZone
+    };
+}
+
+function normalizeSavedLocations(value) {
+    if (!Array.isArray(value)) return [];
+    const result = [];
+    const names = new Set();
+    for (const entry of value.slice(0, MAX_SAVED_LOCATIONS)) {
+        const normalized = normalizeSavedLocation(entry);
+        if (!normalized) continue;
+        const key = normalized.name.toLowerCase();
+        if (names.has(key)) continue;
+        names.add(key);
+        result.push(normalized);
+    }
+    return result;
+}
+
+function validateSavedLocationName(value, excludeIndex = -1) {
+    const name = typeof value === 'string' ? value.trim() : '';
+    if (!name) return 'Enter a name for this saved location.';
+    if (name.length > 80) return 'Saved location names must be 80 characters or fewer.';
+    if (userSettings.savedLocations.some((entry, index) => index !== excludeIndex && entry.name.toLowerCase() === name.toLowerCase())) {
+        return 'A saved location already uses that name.';
+    }
+    return '';
+}
+
+function setSavedLocationsMessage(message, error = false) {
+    const status = document.getElementById('savedLocationsMessage');
+    if (!status) return;
+    status.textContent = message;
+    status.className = error ? 'mt-2 text-xs text-red-600 dark:text-red-400' : 'mt-2 text-xs text-teal-600 dark:text-teal-400';
+}
+
+function renderSavedLocations() {
+    const container = document.getElementById('savedLocationsList');
+    if (!container) return;
+    container.replaceChildren();
+    const locations = Array.isArray(userSettings.savedLocations) ? userSettings.savedLocations : [];
+    if (!locations.length) {
+        const empty = document.createElement('p');
+        empty.className = 'text-xs text-gray-500 dark:text-gray-400';
+        empty.textContent = 'No saved locations yet.';
+        container.appendChild(empty);
+        return;
+    }
+
+    locations.forEach((entry, index) => {
+        const item = document.createElement('div');
+        item.className = 'flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 rounded-lg border border-gray-200 dark:border-gray-700 p-3';
+        const details = document.createElement('div');
+        details.className = 'min-w-0';
+        const name = document.createElement('p');
+        name.className = 'font-medium text-sm text-gray-800 dark:text-gray-100';
+        name.textContent = entry.name;
+        const coordinates = document.createElement('p');
+        coordinates.className = 'text-xs text-gray-500 dark:text-gray-400';
+        coordinates.textContent = 'Lat ' + entry.location.lat.toFixed(4) + ', Lng ' + entry.location.lng.toFixed(4) + ' · ' + entry.timeZone;
+        details.append(name, coordinates);
+        const actions = document.createElement('div');
+        actions.className = 'flex flex-wrap gap-2';
+        const makeButton = (label, action) => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = label;
+            button.className = 'px-3 py-1 rounded-lg border border-gray-200 dark:border-gray-600 text-xs text-gray-700 dark:text-gray-200';
+            button.setAttribute('aria-label', label + ' ' + entry.name);
+            button.addEventListener('click', action);
+            return button;
+        };
+        actions.append(
+            makeButton('Use', () => activateSavedLocation(index)),
+            makeButton('Rename', () => renameSavedLocation(index)),
+            makeButton('Remove', () => removeSavedLocation(index))
+        );
+        item.append(details, actions);
+        container.appendChild(item);
+    });
+}
+
+function saveNamedLocation() {
+    const input = document.getElementById('savedLocationName');
+    const name = input?.value || '';
+    const validationMessage = validateSavedLocationName(name);
+    if (validationMessage) {
+        setSavedLocationsMessage(validationMessage, true);
+        return false;
+    }
+    if (userSettings.savedLocations.length >= MAX_SAVED_LOCATIONS) {
+        setSavedLocationsMessage('You can save up to ' + MAX_SAVED_LOCATIONS + ' locations on this device.', true);
+        return false;
+    }
+    const entry = normalizeSavedLocation({ name, location: userSettings.location, timeZone: userSettings.timeZone });
+    if (!entry) {
+        setSavedLocationsMessage('The current location or timezone is invalid and cannot be saved.', true);
+        return false;
+    }
+    userSettings.savedLocations.push(entry);
+    saveSettings();
+    if (input) input.value = '';
+    renderSavedLocations();
+    setSavedLocationsMessage(entry.name + ' saved on this device.');
+    return true;
+}
+
+function activateSavedLocation(index) {
+    const entry = userSettings.savedLocations[index];
+    if (!entry) return false;
+    pendingLocationRequest = null;
+    userSettings.location = { ...entry.location };
+    userSettings.locationName = entry.name;
+    userSettings.timeZone = entry.timeZone;
+    saveSettings();
+    syncSettingsControls();
+    updateLocationDisplay();
+    refreshLocationDependentFeatures();
+    setSavedLocationsMessage(entry.name + ' is now active.');
+    return true;
+}
+
+function renameSavedLocation(index, requestedName) {
+    const entry = userSettings.savedLocations[index];
+    if (!entry) return false;
+    const proposed = requestedName === undefined ? window.prompt('Rename saved location', entry.name) : requestedName;
+    if (proposed === null || proposed === undefined) return false;
+    const validationMessage = validateSavedLocationName(proposed, index);
+    if (validationMessage) {
+        setSavedLocationsMessage(validationMessage, true);
+        return false;
+    }
+    entry.name = proposed.trim();
+    saveSettings();
+    renderSavedLocations();
+    setSavedLocationsMessage('Saved location renamed to ' + entry.name + '.');
+    return true;
+}
+
+function removeSavedLocation(index, confirmed = false) {
+    const entry = userSettings.savedLocations[index];
+    if (!entry) return false;
+    if (!confirmed && !window.confirm('Remove ' + entry.name + ' from saved locations?')) return false;
+    userSettings.savedLocations.splice(index, 1);
+    saveSettings();
+    renderSavedLocations();
+    setSavedLocationsMessage(entry.name + ' removed from saved locations.');
+    return true;
+}
+
+function refreshLocationDependentFeatures() {
+    calculatePrayerTimes();
+    if (document.getElementById('currentTime') && document.getElementById('currentDate') && document.getElementById('hijriDate')) {
+        updateCurrentTime();
+    }
+    if (typeof refreshHijriDates === 'function') refreshHijriDates();
+    if (typeof phase8RefreshPrayerFeatures === 'function') phase8RefreshPrayerFeatures();
 }
 
 function updateSettingsStorageStatus(saved) {

@@ -7,9 +7,9 @@ let phase8ReminderTimers = [];
 let phase8MidnightTimer = null;
 
 const phase8BackupGroups = {
-    locationCalculation: ['location', 'locationName', 'timeZone', 'calcMethod', 'madhab', 'highLats', 'perPrayerMinuteAdjustments'],
+    locationCalculation: ['location', 'locationName', 'timeZone', 'savedLocations', 'calcMethod', 'madhab', 'highLats', 'perPrayerMinuteAdjustments'],
     appearance: ['timeFormat', 'theme', 'hijriAdjustment'],
-    tasbih: ['tasbihTarget', 'currentDhikr', 'tasbihCounts'],
+    tasbih: ['tasbihTarget', 'currentDhikr', 'tasbihCounts', 'customDhikrs', 'hapticsEnabled'],
     reminders: ['reminderLeadMinutes', 'reminderPrayers', 'quietHours']
 };
 
@@ -33,6 +33,8 @@ function phase8CreateSettingsBackup(categories = phase8SelectedBackupCategories(
                 : key === 'perPrayerMinuteAdjustments' ? (typeof normalizePrayerMinuteAdjustments === 'function' ? normalizePrayerMinuteAdjustments(userSettings.perPrayerMinuteAdjustments) : { fajr: 0, dhuhr: 0, asr: 0, maghrib: 0, isha: 0 })
                 : key === 'quietHours' ? (typeof normalizeQuietHours === 'function' ? normalizeQuietHours(userSettings.quietHours) : { enabled: false, start: '22:00', end: '06:00' })
                 : key === 'tasbihCounts' ? { ...(userSettings.tasbihCounts && typeof userSettings.tasbihCounts === 'object' && !Array.isArray(userSettings.tasbihCounts) ? userSettings.tasbihCounts : {}) }
+                : key === 'savedLocations' ? (Array.isArray(userSettings.savedLocations) ? userSettings.savedLocations.map(entry => ({ name: entry.name, location: { ...entry.location }, timeZone: entry.timeZone })) : [])
+                : key === 'customDhikrs' ? (Array.isArray(userSettings.customDhikrs) ? [...userSettings.customDhikrs] : [])
                 : userSettings[key];
         }
     }
@@ -51,6 +53,49 @@ function phase8BackupError(code, message) {
     const error = new Error(message);
     error.code = `backup_${code}`;
     return error;
+}
+
+function phase8ValidateSavedLocations(value) {
+    if (!Array.isArray(value) || value.length > 20) {
+        throw new Error('The backup contains an invalid saved-location list.');
+    }
+    const names = new Set();
+    return value.map(entry => {
+        if (!entry || typeof entry !== 'object' || Array.isArray(entry)
+            || Object.keys(entry).some(key => !['name', 'location', 'timeZone'].includes(key))) {
+            throw new Error('The backup contains an invalid saved location.');
+        }
+        const name = typeof entry.name === 'string' ? entry.name.trim() : '';
+        const location = entry.location;
+        const timeZone = typeof entry.timeZone === 'string' ? entry.timeZone.trim() : '';
+        if (!name || name.length > 80 || !location || typeof location !== 'object' || Array.isArray(location)
+            || Object.keys(location).some(key => !['lat', 'lng'].includes(key))
+            || !Number.isFinite(location.lat) || location.lat < -90 || location.lat > 90
+            || !Number.isFinite(location.lng) || location.lng < -180 || location.lng > 180
+            || !isValidTimeZone(timeZone)) {
+            throw new Error('The backup contains an invalid saved location.');
+        }
+        const key = name.toLowerCase();
+        if (names.has(key)) throw new Error('The backup contains duplicate saved-location names.');
+        names.add(key);
+        return { name, location: { lat: Number(location.lat.toFixed(6)), lng: Number(location.lng.toFixed(6)) }, timeZone };
+    });
+}
+
+function phase8ValidateCustomDhikrs(value) {
+    if (!Array.isArray(value) || value.length > 20) throw new Error('The backup contains an invalid custom dhikr list.');
+    const names = new Set(['SubhanAllah', 'Alhamdulillah', 'Allahu Akbar'].map(name => name.toLowerCase()));
+    return value.map(entry => {
+        if (typeof entry !== 'string') throw new Error('The backup contains an invalid custom dhikr name.');
+        const name = entry.trim();
+        const key = name.toLowerCase();
+        if (!name || name.length > 60 || /[\u0000-\u001f\u007f]/.test(name)
+            || ['__proto__', 'constructor', 'prototype'].includes(key) || names.has(key)) {
+            throw new Error('The backup contains an invalid or duplicate custom dhikr name.');
+        }
+        names.add(key);
+        return name;
+    });
 }
 
 function phase8ValidateSettingsBackup(payload) {
@@ -89,8 +134,20 @@ function phase8ValidateSettingsBackup(payload) {
     const next = {
         ...userSettings,
         location: { ...userSettings.location },
+        savedLocations: Array.isArray(userSettings.savedLocations) ? userSettings.savedLocations.map(entry => ({ name: entry.name, location: { ...entry.location }, timeZone: entry.timeZone })) : [],
+        customDhikrs: Array.isArray(userSettings.customDhikrs) ? [...userSettings.customDhikrs] : [],
         reminderPrayers: { ...userSettings.reminderPrayers }
     };
+    if (Object.hasOwn(source, 'savedLocations')) {
+        next.savedLocations = phase8ValidateSavedLocations(source.savedLocations);
+    }
+    if (Object.hasOwn(source, 'customDhikrs')) {
+        next.customDhikrs = phase8ValidateCustomDhikrs(source.customDhikrs);
+    }
+    const availableDhikrs = ['SubhanAllah', 'Alhamdulillah', 'Allahu Akbar', ...next.customDhikrs];
+    if (!availableDhikrs.includes(next.currentDhikr)) next.currentDhikr = 'SubhanAllah';
+    const priorCounts = next.tasbihCounts && typeof next.tasbihCounts === 'object' && !Array.isArray(next.tasbihCounts) ? next.tasbihCounts : {};
+    next.tasbihCounts = Object.fromEntries(Object.entries(priorCounts).filter(([name, count]) => availableDhikrs.includes(name) && Number.isInteger(count) && count >= 0));
     if (Object.hasOwn(source, 'location')) {
         const value = source.location;
         if (!value || typeof value !== 'object' || Array.isArray(value)
@@ -134,18 +191,22 @@ function phase8ValidateSettingsBackup(payload) {
         if (!THEMES.includes(source.theme)) throw new Error('The backup contains an unsupported theme.');
         next.theme = source.theme;
     }
+    if (Object.hasOwn(source, 'hapticsEnabled')) {
+        if (typeof source.hapticsEnabled !== 'boolean') throw new Error('The backup contains an invalid Tasbih haptics setting.');
+        next.hapticsEnabled = source.hapticsEnabled;
+    }
     if (Object.hasOwn(source, 'tasbihTarget')) {
         if (typeof source.tasbihTarget !== 'number' || parseTasbihTarget(source.tasbihTarget) === null) throw new Error('The backup contains an unsupported Tasbih target.');
         next.tasbihTarget = source.tasbihTarget;
     }
     if (Object.hasOwn(source, 'currentDhikr')) {
-        if (!['SubhanAllah', 'Alhamdulillah', 'Allahu Akbar'].includes(source.currentDhikr)) throw new Error('The backup contains an unsupported dhikr.');
+        if (!availableDhikrs.includes(source.currentDhikr)) throw new Error('The backup contains an unsupported dhikr.');
         next.currentDhikr = source.currentDhikr;
     }
     if (Object.hasOwn(source, 'tasbihCounts')) {
         const value = source.tasbihCounts;
         if (!value || typeof value !== 'object' || Array.isArray(value)
-            || Object.keys(value).some(key => !['SubhanAllah', 'Alhamdulillah', 'Allahu Akbar'].includes(key))
+            || Object.keys(value).some(key => !availableDhikrs.includes(key))
             || Object.values(value).some(count => !Number.isInteger(count) || count < 0)) {
             throw new Error('The backup contains invalid Tasbih counts.');
         }
@@ -263,6 +324,7 @@ function phase8ApplySettingsBackup(settings) {
     }
     calculatePrayerTimes();
     if (typeof refreshHijriDates === 'function') refreshHijriDates();
+    if (typeof phase8RefreshPrayerFeatures === 'function') phase8RefreshPrayerFeatures();
     phase8SyncReminderControls();
     phase8SetBackupStatus('Settings backup imported successfully.');
     return true;

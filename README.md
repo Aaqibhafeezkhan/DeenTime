@@ -10,7 +10,7 @@ DeenTime is a lightweight, local-first Progressive Web App for prayer times and 
 - Exact next-prayer selection and second-by-second countdown, including the post-Isha transition to the next day's Fajr.
 - Fixed Qibla direction with progressive device-compass support.
 - Gregorian/Hijri calendar presentation with timezone-aware date handling and an optional Hijri display adjustment of -1 or +1 day.
-- Digital Tasbih with persistent local state, separate counts for each dhikr, and preset or custom counting targets.
+- Digital Tasbih with persistent per-dhikr counts, custom dhikr management, adjustable targets, and optional haptic feedback.
 - Versioned local settings backup and restore with validation before applying changes.
 - Optional foreground prayer reminders for selected prayers, at prayer time or 5, 10, 15, 30, or 60 minutes before.
 - Monthly prayer timetable and a Fajr/Maghrib fasting summary.
@@ -23,7 +23,7 @@ DeenTime is a lightweight, local-first Progressive Web App for prayer times and 
 
 DeenTime stores settings, coordinates, timezone, calculation preferences, theme, and Tasbih state in browser local storage.
 
-Location permission is requested only after the user activates **Detect My Location**. Prayer reminders are optional local notifications that run only while the app is open; they are not guaranteed when the browser or app is closed. Versioned JSON backups exclude browser permission grants and include the selected dhikr, target and per-dhikr Tasbih counts. Coordinates are not sent to a reverse-geocoding service. When a place name is not available, DeenTime displays the coordinates.
+Location permission is requested only after the user activates **Detect My Location**. Prayer reminders are optional local notifications that run only while the app is open; they are not guaranteed when the browser or app is closed. Versioned JSON backups exclude browser permission grants and include saved prayer locations, custom dhikr entries, the selected dhikr, target, per-dhikr Tasbih counts, and the haptic preference. Coordinates are not sent to a reverse-geocoding service. When a place name is not available, DeenTime displays the coordinates.
 
 Notification permission is optional and handled only from the notification setting. It is not required for prayer calculations.
 

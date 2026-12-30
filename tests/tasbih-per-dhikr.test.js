@@ -17,7 +17,14 @@ function createElement(id) {
         textContent: '',
         value: '',
         attributes,
+        children: [],
+        listeners: {},
+        className: '',
+        checked: false,
         setAttribute(name, value) { attributes[name] = String(value); },
+        addEventListener(name, callback) { this.listeners[name] = callback; },
+        append(...children) { this.children.push(...children); },
+        replaceChildren(...children) { this.children = [...children]; },
         classList: { toggle() {} },
         querySelector() { return null; },
         querySelectorAll() { return []; },
@@ -44,6 +51,12 @@ const panel = {
 elements.tasbihPanel = panel;
 elements.tasbihCount = createElement('tasbihCount');
 elements.tasbihCustomTarget = createElement('tasbihCustomTarget');
+elements.customDhikrName = createElement('customDhikrName');
+elements.customDhikrMessage = createElement('customDhikrMessage');
+elements.customDhikrForm = createElement('customDhikrForm');
+elements.customDhikrList = createElement('customDhikrList');
+elements.tasbihHaptics = createElement('tasbihHaptics');
+elements.tasbihHaptics.checked = true;
 
 const vibrations = [];
 const settingsSaves = [];
@@ -135,7 +148,7 @@ function createBackupEnv(initialSettings = {}, stored = null) {
         userSettings: {
             location: { lat: 19.076, lng: 72.8777 }, locationName: 'Mumbai', timeZone: 'Asia/Kolkata',
             calcMethod: 'MWL', madhab: 'Standard', highLats: '', notifications: false, timeFormat: '24h', theme: 'dark', hijriAdjustment: 0,
-            tasbihTarget: 33, currentDhikr: 'SubhanAllah',
+            tasbihTarget: 33, currentDhikr: 'SubhanAllah', customDhikrs: [], hapticsEnabled: true,
             reminderLeadMinutes: 5,
             perPrayerMinuteAdjustments: { fajr: 0, dhuhr: 0, asr: 0, maghrib: 0, isha: 0 },
             quietHours: { enabled: false, start: '22:00', end: '06:00' },
@@ -166,8 +179,10 @@ const backup = (settings, extra = {}) => ({ schema: 'deentime.settings.backup', 
 {
     const env = createBackupEnv({ tasbihTarget: 99, currentDhikr: 'Alhamdulillah', tasbihCounts: { SubhanAllah: 4, Alhamdulillah: 9 } });
     const exported = env.context.phase8CreateSettingsBackup(['tasbih']);
-    assert.deepEqual(Object.keys(exported.settings).sort(), ['currentDhikr', 'tasbihCounts', 'tasbihTarget']);
+    assert.deepEqual(Object.keys(exported.settings).sort(), ['currentDhikr', 'customDhikrs', 'hapticsEnabled', 'tasbihCounts', 'tasbihTarget']);
     assert.deepEqual({ ...exported.settings.tasbihCounts }, { SubhanAllah: 4, Alhamdulillah: 9 }, 'backup exports every dhikr count');
+    assert.deepEqual([...exported.settings.customDhikrs], [], 'backup includes the custom dhikr list');
+    assert.equal(exported.settings.hapticsEnabled, true, 'backup includes the haptics preference');
     exported.settings.tasbihCounts.SubhanAllah = 500;
     assert.equal(env.context.userSettings.tasbihCounts.SubhanAllah, 4, 'the exported counts are a copy, not the live object');
 
@@ -239,4 +254,114 @@ for (const tasbihCounts of [{ Other: 1 }, { SubhanAllah: -1 }, { SubhanAllah: 1.
     assert.equal(env.storage.has('deenTimeTasbihState'), false);
 }
 
-console.log('Tasbih per-dhikr count tests passed');
+
+
+// Custom dhikr entries can be added, renamed and removed without losing their counts.
+{
+    context.userSettings.customDhikrs = [];
+    assert.equal(run('addCustomDhikr("Salawat")'), true, 'a valid custom dhikr can be added');
+    assert.deepEqual([...context.userSettings.customDhikrs], ['Salawat']);
+    assert.equal(elements.customDhikrList.children.length, 1, 'the custom dhikr appears in the UI');
+    assert.equal(elements.customDhikrList.children[0].children.length, 3, 'custom dhikr has select, rename and remove controls');
+    const selectButton = elements.customDhikrList.children[0].children[0];
+    selectButton.listeners.click();
+    assert.equal(context.userSettings.currentDhikr, 'Salawat', 'the custom button selects its dhikr');
+    run('incrementTasbih(); incrementTasbih();');
+    assert.equal(status(), 'Salawat: 2 of 3');
+    assert.equal(storedState().counts.Salawat, 2, 'custom dhikr counts use per-dhikr storage');
+    assert.equal(run('renameCustomDhikr("Salawat", "Durood")'), true);
+    assert.equal(context.userSettings.currentDhikr, 'Durood', 'renaming the selected dhikr keeps it selected');
+    assert.equal(storedState().counts.Durood, 2, 'renaming transfers the saved count');
+    assert.equal(Object.hasOwn(storedState().counts, 'Salawat'), false, 'renaming removes the old count key');
+    assert.equal(run('removeCustomDhikr("Durood", true)'), true);
+    assert.equal(context.userSettings.currentDhikr, 'SubhanAllah', 'removing the selected custom dhikr falls back to a built-in');
+    assert.equal(Object.hasOwn(storedState().counts, 'Durood'), false, 'removal deletes the custom count');
+    assert.equal(run('removeCustomDhikr("SubhanAllah", true)'), false, 'built-in dhikr cannot be removed');
+}
+
+{
+    assert.equal(run('addCustomDhikr("")'), false, 'empty names are rejected');
+    assert.equal(run('addCustomDhikr(" subhanallah ")'), false, 'built-in names cannot be duplicated');
+    assert.equal(run('addCustomDhikr("Salawat")'), true);
+    assert.equal(run('addCustomDhikr("salawat")'), false, 'custom names are unique case-insensitively');
+    assert.equal(run('renameCustomDhikr("Salawat", "Alhamdulillah")'), false, 'custom names cannot be renamed to built-ins');
+    assert.equal(run('renameCustomDhikr("Salawat", "Durood")'), true);
+    assert.equal(run('removeCustomDhikr("Durood", true)'), true);
+}
+
+{
+    const before = vibrations.length;
+    run('setDhikr("SubhanAllah"); resetTasbih(); setTasbihTarget(1); setTasbihHaptics(false); incrementTasbih();');
+    assert.equal(vibrations.length, before, 'disabled haptics do not call the vibration API');
+    assert.equal(context.userSettings.hapticsEnabled, false);
+    assert.equal(elements.tasbihHaptics.checked, false);
+    elements.tasbihHaptics.listeners.change({ target: { checked: true } });
+    assert.equal(context.userSettings.hapticsEnabled, true, 'the accessible checkbox re-enables haptics');
+    run('setTasbihTarget(2); incrementTasbih();');
+    assert.equal(vibrations.length, before + 1, 'enabled haptics retain the existing target vibration');
+}
+
+{
+    const env = createBackupEnv({
+        customDhikrs: ['Salawat'],
+        hapticsEnabled: false,
+        currentDhikr: 'Salawat',
+        tasbihCounts: { Salawat: 11 }
+    });
+    const exported = env.context.phase8CreateSettingsBackup(['tasbih']);
+    assert.deepEqual(JSON.parse(JSON.stringify(exported.settings.customDhikrs)), ['Salawat']);
+    assert.equal(exported.settings.hapticsEnabled, false);
+    assert.deepEqual(JSON.parse(JSON.stringify(exported.settings.tasbihCounts)), { Salawat: 11 });
+    const validated = env.context.phase8ValidateSettingsBackup(backup({
+        customDhikrs: ['Durood'],
+        hapticsEnabled: false,
+        currentDhikr: 'Durood',
+        tasbihCounts: { Durood: 7 }
+    }));
+    assert.equal(env.context.phase8ApplySettingsBackup(validated), true);
+    assert.deepEqual([...env.context.userSettings.customDhikrs], ['Durood']);
+    assert.equal(env.context.userSettings.currentDhikr, 'Durood');
+    assert.equal(env.context.userSettings.hapticsEnabled, false);
+    assert.equal(vm.runInContext('tasbihCount', env.context), 7);
+    assert.deepEqual(JSON.parse(env.storage.get('deenTimeTasbihState')).counts, { Durood: 7 });
+}
+
+for (const customDhikrs of [
+    ['SubhanAllah'],
+    ['Durood', 'durood'],
+    [''],
+    ['x'.repeat(61)],
+    Array.from({ length: 21 }, (_, index) => 'Dhikr ' + index),
+    [42]
+]) {
+    const env = createBackupEnv();
+    const before = env.storage.get('deenTimeSettings');
+    assert.throws(
+        () => env.context.phase8ValidateSettingsBackup(backup({ customDhikrs })),
+        /custom dhikr/u
+    );
+    assert.equal(env.storage.get('deenTimeSettings'), before, 'invalid custom names are rejected before storage changes');
+}
+
+{
+    const env = createBackupEnv();
+    assert.throws(
+        () => env.context.phase8ValidateSettingsBackup(backup({ hapticsEnabled: 'false' })),
+        /haptics setting/u
+    );
+}
+
+{
+    const normalized = normalizeSettings({
+        customDhikrs: ['Salawat', ' salawat ', 'SubhanAllah', '', 'x'.repeat(61)],
+        currentDhikr: 'Salawat',
+        tasbihCounts: { Salawat: 5, SubhanAllah: 2, Unknown: 9 },
+        hapticsEnabled: false
+    });
+    assert.deepEqual([...normalized.customDhikrs], ['Salawat']);
+    assert.equal(normalized.currentDhikr, 'Salawat');
+    assert.deepEqual({ ...normalized.tasbihCounts }, { SubhanAllah: 2, Salawat: 5 });
+    assert.equal(normalized.hapticsEnabled, false);
+}
+
+console.log('Tasbih per-dhikr, custom dhikr and haptics tests passed');

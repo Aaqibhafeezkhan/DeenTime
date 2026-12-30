@@ -9,8 +9,9 @@ function phase7ParseTasbihCount(value) {
 function phase7NormalizeTasbihCounts(source) {
     const counts = {};
     if (!source || typeof source !== 'object' || Array.isArray(source)) return counts;
+    const available = phase7GetDhikrNames();
     for (const [dhikr, value] of Object.entries(source)) {
-        if (typeof dhikr !== 'string' || !dhikr.trim() || dhikr.length > 100) continue;
+        if (typeof dhikr !== 'string' || !available.includes(dhikr) || !dhikr.trim() || dhikr.length > 100) continue;
         if (dhikr === '__proto__' || dhikr === 'constructor' || dhikr === 'prototype') continue;
         counts[dhikr] = phase7ParseTasbihCount(value);
     }
@@ -68,7 +69,10 @@ function phase7CurrentTasbihState() {
 function phase7ReadTasbihState() {
     try {
         const saved = localStorage.getItem(phase7TasbihStorageKey);
-        if (saved) return createTasbihState(JSON.parse(saved));
+        if (saved) {
+            const state = createTasbihState(JSON.parse(saved));
+            if (phase7GetDhikrNames().includes(state.dhikr)) return state;
+        }
     } catch (error) {
         // Fall through to the settings copy when storage is missing or unreadable.
     }
@@ -84,12 +88,171 @@ function phase7WriteTasbihState(state) {
     return true;
 }
 
+
+function phase7GetDhikrNames() {
+    const builtIn = typeof TASBIH_DHIKRS !== 'undefined'
+        ? TASBIH_DHIKRS
+        : ['SubhanAllah', 'Alhamdulillah', 'Allahu Akbar'];
+    const custom = Array.isArray(userSettings.customDhikrs) ? userSettings.customDhikrs : [];
+    return [...builtIn, ...custom];
+}
+
+function phase7SetCustomDhikrMessage(message, error = false) {
+    const status = document.getElementById('customDhikrMessage');
+    if (!status) return;
+    status.textContent = message;
+    status.className = error
+        ? 'mt-2 text-xs text-red-600 dark:text-red-400'
+        : 'mt-2 text-xs text-teal-600 dark:text-teal-400';
+}
+
+function phase7ValidateCustomDhikrName(value, excluding = '') {
+    const name = typeof value === 'string' ? value.trim() : '';
+    if (!name) return { name, error: 'Enter a dhikr name.' };
+    if (name.length > 60 || /[\u0000-\u001f\u007f]/.test(name)) {
+        return { name, error: 'Dhikr names must be 60 characters or fewer and contain no control characters.' };
+    }
+    if (['__proto__', 'constructor', 'prototype'].includes(name.toLowerCase())) {
+        return { name, error: 'That dhikr name cannot be used.' };
+    }
+    const duplicate = phase7GetDhikrNames().some(existing =>
+        existing.toLowerCase() === name.toLowerCase()
+        && existing.toLowerCase() !== excluding.toLowerCase()
+    );
+    if (duplicate) return { name, error: 'A dhikr with that name already exists.' };
+    return { name, error: '' };
+}
+
+function phase7RenderDhikrControls() {
+    const container = document.getElementById('customDhikrList');
+    if (!container) return;
+    container.replaceChildren();
+    const custom = Array.isArray(userSettings.customDhikrs) ? userSettings.customDhikrs : [];
+    custom.forEach(name => {
+        const row = document.createElement('div');
+        row.className = 'flex flex-wrap items-center gap-2';
+        const select = document.createElement('button');
+        select.type = 'button';
+        select.textContent = name;
+        select.className = 'dhikr-btn px-4 py-2 rounded-lg bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-400 text-sm font-medium';
+        select.setAttribute('aria-pressed', String(userSettings.currentDhikr === name));
+        select.addEventListener('click', () => setDhikr(name));
+
+        const rename = document.createElement('button');
+        rename.type = 'button';
+        rename.textContent = 'Rename';
+        rename.className = 'px-2 py-2 rounded-lg border border-gray-200 dark:border-gray-600 text-xs';
+        rename.setAttribute('aria-label', 'Rename ' + name);
+        rename.addEventListener('click', () => renameCustomDhikr(name));
+
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.textContent = 'Remove';
+        remove.className = 'px-2 py-2 rounded-lg border border-gray-200 dark:border-gray-600 text-xs';
+        remove.setAttribute('aria-label', 'Remove ' + name);
+        remove.addEventListener('click', () => removeCustomDhikr(name));
+
+        row.append(select, rename, remove);
+        container.appendChild(row);
+    });
+}
+
+function addCustomDhikr(value) {
+    const input = document.getElementById('customDhikrName');
+    const requested = value === undefined ? input?.value : value;
+    const { name, error } = phase7ValidateCustomDhikrName(requested);
+    if (error) {
+        phase7SetCustomDhikrMessage(error, true);
+        return false;
+    }
+    userSettings.customDhikrs = Array.isArray(userSettings.customDhikrs) ? userSettings.customDhikrs : [];
+    if (userSettings.customDhikrs.length >= 20) {
+        phase7SetCustomDhikrMessage('You can add up to 20 custom dhikr entries.', true);
+        return false;
+    }
+    userSettings.customDhikrs.push(name);
+    if (input && value === undefined) input.value = '';
+    phase7RenderDhikrControls();
+    if (typeof saveSettings === 'function') saveSettings();
+    phase7SetCustomDhikrMessage(name + ' added.');
+    return true;
+}
+
+function renameCustomDhikr(oldName, requestedName) {
+    const custom = Array.isArray(userSettings.customDhikrs) ? userSettings.customDhikrs : [];
+    const index = custom.indexOf(oldName);
+    if (index < 0) return false;
+    const proposed = requestedName === undefined ? window.prompt('Rename custom dhikr', oldName) : requestedName;
+    if (proposed === null || proposed === undefined) return false;
+    const { name, error } = phase7ValidateCustomDhikrName(proposed, oldName);
+    if (error) {
+        phase7SetCustomDhikrMessage(error, true);
+        return false;
+    }
+
+    const counts = { ...(userSettings.tasbihCounts || {}) };
+    if (Object.hasOwn(counts, oldName)) {
+        counts[name] = counts[oldName];
+        delete counts[oldName];
+    }
+    custom[index] = name;
+    userSettings.tasbihCounts = counts;
+    if (userSettings.currentDhikr === oldName) {
+        const state = { ...phase7CurrentTasbihState(), dhikr: name, counts };
+        state.count = Object.hasOwn(counts, name) ? counts[name] : 0;
+        phase7PersistTasbihState(state, true);
+    } else {
+        phase7PersistTasbihState(phase7CurrentTasbihState(), true);
+    }
+    phase7RenderDhikrControls();
+    phase7SetCustomDhikrMessage('Renamed to ' + name + '.');
+    return true;
+}
+
+function removeCustomDhikr(name, confirmed = false) {
+    const custom = Array.isArray(userSettings.customDhikrs) ? userSettings.customDhikrs : [];
+    const index = custom.indexOf(name);
+    if (index < 0) return false;
+    if (!confirmed && !window.confirm('Remove ' + name + '? Its saved count will also be deleted.')) return false;
+    custom.splice(index, 1);
+    const counts = { ...(userSettings.tasbihCounts || {}) };
+    delete counts[name];
+    userSettings.tasbihCounts = counts;
+
+    if (userSettings.currentDhikr === name) {
+        const fallback = 'SubhanAllah';
+        const state = {
+            ...phase7CurrentTasbihState(),
+            dhikr: fallback,
+            count: Object.hasOwn(counts, fallback) ? counts[fallback] : 0,
+            counts
+        };
+        phase7PersistTasbihState(state, true);
+    } else {
+        phase7PersistTasbihState(phase7CurrentTasbihState(), true);
+    }
+    phase7RenderDhikrControls();
+    phase7SetCustomDhikrMessage(name + ' removed.');
+    return true;
+}
+
+function setTasbihHaptics(enabled) {
+    userSettings.hapticsEnabled = enabled === true;
+    const toggle = document.getElementById('tasbihHaptics');
+    if (toggle) toggle.checked = userSettings.hapticsEnabled;
+    if (typeof saveSettings === 'function') saveSettings();
+}
+
 function phase7ApplyTasbihState(state, keepTypedTarget = false) {
     const next = createTasbihState(state);
     tasbihCount = next.count;
     userSettings.tasbihTarget = next.target;
     userSettings.currentDhikr = next.dhikr;
     userSettings.tasbihCounts = { ...next.counts };
+    phase7RenderDhikrControls();
+
+    const haptics = document.getElementById('tasbihHaptics');
+    if (haptics) haptics.checked = userSettings.hapticsEnabled !== false;
 
     const count = document.getElementById('tasbihCount');
     if (count) count.textContent = String(next.count);
@@ -188,7 +351,9 @@ function submitCustomTasbihTarget(event) {
 function incrementTasbih() {
     const state = phase7TasbihReducer(phase7CurrentTasbihState(), { type: 'increment' });
     phase7PersistTasbihState(state, true);
-    if (state.count === state.target && navigator.vibrate) navigator.vibrate(200);
+    if (state.count === state.target && userSettings.hapticsEnabled !== false && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        try { navigator.vibrate(200); } catch (error) { /* Haptics are optional. */ }
+    }
 }
 
 function resetTasbih() {
@@ -197,8 +362,10 @@ function resetTasbih() {
 }
 
 function setDhikr(dhikr) {
+    if (!phase7GetDhikrNames().includes(dhikr)) return false;
     const state = phase7TasbihReducer(phase7CurrentTasbihState(), { type: 'dhikr', value: dhikr });
     phase7PersistTasbihState(state, true);
+    return true;
 }
 
 function setupPhase7Tasbih() {
@@ -226,6 +393,11 @@ function setupPhase7Tasbih() {
     });
 
     document.getElementById('tasbihTargetForm')?.addEventListener('submit', submitCustomTasbihTarget);
+    document.getElementById('customDhikrForm')?.addEventListener('submit', event => {
+        event.preventDefault();
+        addCustomDhikr();
+    });
+    document.getElementById('tasbihHaptics')?.addEventListener('change', event => setTasbihHaptics(event.target.checked));
 
     const countButton = panel.querySelector('button[onclick="incrementTasbih()"]');
     const resetButton = panel.querySelector('button[onclick="resetTasbih()"]');
