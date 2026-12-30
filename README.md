@@ -63,7 +63,7 @@ Run the deterministic test suite locally:
 npm test
 ~~~
 
-The tests avoid live geolocation, device sensors, external APIs, and browser notification services. GitHub Actions runs the same `npm test` suite for pull requests and pushes to `main`.
+The tests avoid live geolocation, device sensors, external APIs, and browser notification services. Run `npm test` locally when validating changes. The production deployment workflow is manual-only and does not run the test suite.
 
 For the manual testing checklist, see [TESTING.md](TESTING.md).
 
@@ -138,7 +138,7 @@ The service-worker cache is versioned using `CACHE_VERSION`. Updating the versio
 
 ## Deployment and release
 
-DeenTime is a static site hosted on GitHub Pages. The **Deploy to GitHub Pages** workflow runs automatically when changes are merged into `main`. It publishes the repository's static files directly, without an npm install, build, or test step. No deployment secrets are required.
+DeenTime is a static site hosted on GitHub Pages. The **Deploy to GitHub Pages** workflow is manual-only. To publish, open the repository's Actions tab, select the workflow, choose `main`, and run it. It publishes the repository's static files directly, without an npm install, build, or test step. No deployment secrets are required.
 
 For each release:
 
@@ -146,7 +146,7 @@ For each release:
 2. Update the matching `version` in `package.json`.
 3. Update `CACHE_VERSION` in `service-worker.js` to the same version.
 4. Run `npm test` locally when validating changes.
-5. Merge the reviewed change into `main`; GitHub Pages deploys automatically.
+5. After merging the reviewed change into `main`, run the **Deploy to GitHub Pages** workflow manually from the Actions tab.
 6. Load the production app once online, then verify core features with the network disabled.
 7. Keep the launch smoke-test procedure in [LAUNCH.md](LAUNCH.md).
 
