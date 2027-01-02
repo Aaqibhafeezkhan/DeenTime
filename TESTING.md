@@ -48,6 +48,7 @@ Verify:
 - location permission is requested only from the explicit location action
 - manual coordinates and IANA timezone validate and persist
 - named prayer locations can be saved, activated, renamed, removed, and restored from a settings backup
+- importing a settings backup first shows its version, date, categories and changes, with location, timezone and calculation changes highlighted; Cancel and Escape change nothing, and only the selected categories are restored
 - Hijri and Gregorian dates remain aligned around month/year boundaries
 - Tasbih state persists, built-in and custom dhikr keep separate counts, custom entries can be added/renamed/removed, haptics can be disabled, and reset clears local state
 - Names search and name detail interaction work with keyboard input
