@@ -374,6 +374,131 @@ function phase8SelectedRestoreCategories() {
     return [...new Set(selected.filter(key => Object.hasOwn(phase8BackupGroups, key)))];
 }
 
+const phase8CategoryLabels = {
+    locationCalculation: 'Location & calculation',
+    appearance: 'Appearance',
+    tasbih: 'Tasbih',
+    reminders: 'Reminders'
+};
+
+// The preview highlights changes to these settings because they can move the prayer times.
+const phase8HighlightedFields = ['location', 'locationName', 'timeZone', 'calcMethod', 'madhab', 'highLats', 'perPrayerMinuteAdjustments'];
+
+// Label and readable value for each setting in the restore preview.
+const phase8PreviewFields = {
+    location: ['Coordinates', value => formatCoordinates(value)],
+    locationName: ['Location name', value => value],
+    timeZone: ['Timezone', value => value],
+    savedLocations: ['Saved locations', value => `${value.length} saved`],
+    calcMethod: ['Calculation method', value => phase8OptionLabel('calcMethod', value)],
+    madhab: ['Madhab', value => phase8OptionLabel('madhab', value)],
+    highLats: ['High-latitude adjustment', value => phase8OptionLabel('highLatitudeAdjustment', value) || 'None'],
+    perPrayerMinuteAdjustments: ['Minute adjustments', value => phase8PrayerOrder
+        .filter(key => value[key])
+        .map(key => `${prayerNames[key].name} ${value[key] > 0 ? '+' : ''}${value[key]}`)
+        .join(', ') || 'None'],
+    timeFormat: ['Time format', value => value],
+    theme: ['Theme', value => value],
+    hijriAdjustment: ['Hijri date adjustment', value => phase8OptionLabel('hijriAdjustment', value)],
+    tasbihTarget: ['Tasbih target', value => String(value)],
+    currentDhikr: ['Selected dhikr', value => value],
+    tasbihCounts: ['Tasbih counts', value => `${Object.values(value).reduce((sum, count) => sum + count, 0)} in total`],
+    customDhikrs: ['Custom dhikr', value => `${value.length} saved`],
+    hapticsEnabled: ['Tasbih haptics', value => value ? 'On' : 'Off'],
+    reminderLeadMinutes: ['Reminder lead time', value => phase8OptionLabel('reminderLeadTime', value)],
+    reminderPrayers: ['Prayer reminders', value => phase8PrayerOrder
+        .filter(key => value[key])
+        .map(key => prayerNames[key].name)
+        .join(', ') || 'None'],
+    quietHours: ['Quiet hours', value => value.enabled ? `${value.start} to ${value.end}` : 'Off']
+};
+
+function phase8OptionLabel(id, value) {
+    const option = [...(document.getElementById(id)?.options || [])].find(item => item.value === String(value));
+    return option ? option.textContent.trim() : String(value);
+}
+
+// A dhikr without a count is the same as a count of 0, and key order does not matter.
+function phase8ComparableSetting(key, value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return JSON.stringify(value);
+    return JSON.stringify(Object.entries(value)
+        .filter(([, item]) => key !== 'tasbihCounts' || item !== 0)
+        .sort(([a], [b]) => (a < b ? -1 : 1)));
+}
+
+function phase8DescribeChange(key, before, after) {
+    const [label, format] = phase8PreviewFields[key];
+    // Names come from the file, so keep each one on a single line.
+    const [from, to] = [before, after].map(value => format(value).replace(/\s+/gu, ' ').trim());
+    // Isolate each value so two Arabic names do not swap places around the arrow.
+    return `${label}: \u2068${from}\u2069 \u2192 \u2068${to}\u2069${from === to ? ' (details differ)' : ''}`;
+}
+
+// Read-only: compares the current settings with the validated ones and returns the text to show.
+function phase8BuildRestorePreview(payload, selectedCategories, next) {
+    const current = phase8CreateSettingsBackup(Object.keys(phase8BackupGroups)).settings;
+    const highlightedChanges = [];
+    const otherChanges = [];
+    const categories = Object.entries(phase8BackupGroups).map(([category, keys]) => {
+        const label = phase8CategoryLabels[category];
+        const count = keys.filter(key => Object.hasOwn(payload.settings, key)).length;
+        if (!count) return `${label}: not in this backup`;
+        const inBackup = `${label}: ${count} ${count === 1 ? 'setting' : 'settings'} in backup`;
+        if (!selectedCategories.includes(category)) return `${inBackup}, not selected`;
+        const changed = keys.filter(key => phase8ComparableSetting(key, current[key]) !== phase8ComparableSetting(key, next[key]));
+        for (const key of changed) {
+            (phase8HighlightedFields.includes(key) ? highlightedChanges : otherChanges)
+                .push(phase8DescribeChange(key, current[key], next[key]));
+        }
+        return `${inBackup}, ${changed.length} will change`;
+    });
+    const exported = payload.exportedAt === undefined
+        ? 'export date not recorded'
+        : `exported ${new Intl.DateTimeFormat('en-US', {
+            timeZone: userSettings.timeZone, year: 'numeric', month: 'short', day: 'numeric',
+            hour: '2-digit', minute: '2-digit', hourCycle: userSettings.timeFormat === '24h' ? 'h23' : 'h12', timeZoneName: 'short'
+        }).format(new Date(payload.exportedAt))}`;
+    return { summary: `Backup version ${payload.version}, ${exported}.`, categories, highlightedChanges, otherChanges };
+}
+
+// Resolves to true only when the user chooses to restore. Nothing is written here.
+function phase8ConfirmRestore(preview) {
+    const { summary, categories, highlightedChanges, otherChanges } = preview;
+    const dialog = document.getElementById('restorePreviewDialog');
+    if (typeof dialog?.showModal !== 'function') {
+        return window.confirm([
+            'Restore the settings in this backup?',
+            summary,
+            categories.join('\n'),
+            highlightedChanges.length ? `LOCATION, TIMEZONE AND CALCULATION CHANGES\n${highlightedChanges.join('\n')}` : '',
+            otherChanges.length ? `Other changes\n${otherChanges.join('\n')}` : '',
+            highlightedChanges.length || otherChanges.length ? '' : 'No settings will change.',
+            'Browser permission grants will not be imported.'
+        ].filter(Boolean).join('\n\n'));
+    }
+    if (dialog.open) return false;
+    const fillList = (id, lines) => {
+        const list = document.getElementById(id);
+        list.replaceChildren(...lines.map(line => {
+            const item = document.createElement('li');
+            item.textContent = line;
+            return item;
+        }));
+        list.parentElement.hidden = !lines.length;
+    };
+    document.getElementById('restorePreviewSummary').textContent = summary;
+    fillList('restorePreviewCategories', categories);
+    fillList('restorePreviewHighlightedChanges', highlightedChanges);
+    fillList('restorePreviewOtherChanges', otherChanges);
+    document.getElementById('restorePreviewNoChanges').hidden = Boolean(highlightedChanges.length || otherChanges.length);
+    // Escape keeps the previous returnValue, so clear it or an earlier "restore" would count again.
+    dialog.returnValue = '';
+    return new Promise(resolve => {
+        dialog.addEventListener('close', () => resolve(dialog.returnValue === 'restore'), { once: true });
+        dialog.showModal();
+    });
+}
+
 async function phase8ImportSettingsFile(event) {
     const input = event.target;
     const file = input.files && input.files[0];
@@ -402,11 +527,13 @@ async function phase8ImportSettingsFile(event) {
             settings: Object.fromEntries(Object.entries(payload.settings).filter(([key]) => includedFields.has(key)))
         };
         const validated = phase8ValidateSettingsBackup(selectedPayload);
-        if (!window.confirm('Apply the settings in this backup? Your current settings will be replaced, but browser permission grants will not be imported.')) {
+        if (!await phase8ConfirmRestore(phase8BuildRestorePreview(payload, selectedCategories, validated))) {
             phase8SetBackupStatus('Import cancelled. Your settings were not changed.');
             return;
         }
-        phase8ApplySettingsBackup(validated);
+        // The page keeps running behind the preview (a location request can finish, for example),
+        // so merge the backup into the settings as they are now.
+        phase8ApplySettingsBackup(phase8ValidateSettingsBackup(selectedPayload));
     } catch (error) {
         phase8SetBackupStatus(error.message || 'The selected backup could not be imported.', true);
     } finally {

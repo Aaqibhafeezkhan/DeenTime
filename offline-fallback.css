@@ -24,5 +24,6 @@ html.cdn-fallback .mx-auto{margin-left:auto;margin-right:auto}
 html.cdn-fallback .p-4{padding:1rem}
 html.cdn-fallback .mb-4{margin-bottom:1rem}
 html.cdn-fallback .mt-4{margin-top:1rem}
+html.cdn-fallback #restorePreviewHighlight{padding-left:.75rem;border-left:4px solid #f59e0b}
 html.cdn-fallback #calendarGrid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:.25rem}
 @media(max-width:420px){html.cdn-fallback main{padding:.5rem}html.cdn-fallback #prayerTimes>div{padding:.55rem}html.cdn-fallback button{max-width:100%}}

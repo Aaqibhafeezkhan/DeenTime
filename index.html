@@ -284,6 +284,30 @@
                     <p id="nameDetailMeaning" class="text-sm text-gray-500 dark:text-gray-400 text-center mt-2"></p>
                 </div>
             </dialog>
+            <dialog id="restorePreviewDialog" aria-labelledby="restorePreviewTitle" class="w-[min(92vw,32rem)] rounded-2xl p-0 shadow-xl bg-white dark:bg-gray-800 text-gray-800 dark:text-white">
+                <form method="dialog" class="p-6 space-y-4 text-sm break-words">
+                    <h3 id="restorePreviewTitle" tabindex="-1" autofocus class="text-lg font-bold focus:outline-none">Review backup before restoring</h3>
+                    <p id="restorePreviewSummary"></p>
+                    <div>
+                        <h4 class="font-semibold mb-1">Categories</h4>
+                        <ul id="restorePreviewCategories" class="list-disc pl-5 space-y-1"></ul>
+                    </div>
+                    <div id="restorePreviewHighlight" class="border-l-4 border-amber-500 bg-amber-50 dark:bg-amber-900/30 p-3 rounded-r-lg">
+                        <h4 class="font-semibold mb-1">Location, timezone and calculation changes</h4>
+                        <ul id="restorePreviewHighlightedChanges" class="list-disc pl-5 space-y-1"></ul>
+                    </div>
+                    <div>
+                        <h4 class="font-semibold mb-1">Other changes</h4>
+                        <ul id="restorePreviewOtherChanges" class="list-disc pl-5 space-y-1"></ul>
+                    </div>
+                    <p id="restorePreviewNoChanges">No settings will change.</p>
+                    <p class="text-xs text-gray-500 dark:text-gray-400">Nothing has been changed yet. Browser permission grants will not be imported.</p>
+                    <div class="grid grid-cols-2 gap-2">
+                        <button value="cancel" class="border border-gray-300 dark:border-gray-600 py-3 rounded-lg">Cancel</button>
+                        <button value="restore" class="bg-teal-700 text-white py-3 rounded-lg">Restore settings</button>
+                    </div>
+                </form>
+            </dialog>
 
             <div class="bg-white dark:bg-gray-800 rounded-2xl p-4 shadow-md">
                 <h3 class="font-bold text-gray-800 dark:text-white mb-4 flex items-center gap-2">
